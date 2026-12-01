@@ -13,6 +13,10 @@ GitHub Release assets are built by [`.github/workflows/release.yml`](../.github/
 
 `<version>` is `project(NUchat VERSION ...)` in `CMakeLists.txt`. CPack reads that project version (`CPACK_PACKAGE_FILE_NAME`), so the installer filename inside the zip changes when the project version changes. The Windows job runs `cpack -C Release -G NSIS` and does not pass a separate version flag.
 
+## macOS signing
+
+The macOS job runs `macdeployqt` first, then ad-hoc signs every nested Mach-O and the `.app` bundle (`codesign --force --deep --sign -`). It verifies with `codesign --verify --deep --strict` both on the built app and on the app inside the DMG. A failed signature fails the job. The build is ad-hoc signed (no Apple Developer ID), so Gatekeeper may still require a right-click and Open the first time.
+
 Linux ASan/UBSan stays a pull-request check. It does not produce a release asset.
 
 Push and pull request CI is unchanged. Each platform workflow still runs on its own for pushes and pull requests to `main`. `workflow_call` is how the release workflow runs those same steps.

@@ -79,18 +79,78 @@ jobs:
 
       - name: Deploy Qt (.app bundle)
         run: |
+          set -euo pipefail
           APP="build/src/nuchat.app"
-          if [ -d "$APP" ]; then
-            macdeployqt "$APP" -qmldir=qml || echo "macdeployqt finished with warnings"
+          if [ ! -d "$APP" ]; then
+            echo "expected $APP after the build" >&2
+            exit 1
           fi
+          # macdeployqt rewrites install names and copies Qt frameworks.
+          # It often exits non-zero on warnings even after a successful deploy.
+          macdeployqt "$APP" -qmldir=qml || echo "macdeployqt finished with warnings"
+          if [ ! -d "$APP/Contents/Frameworks" ]; then
+            echo "macdeployqt did not bundle Qt frameworks into $APP" >&2
+            exit 1
+          fi
+
+      # Sign only after macdeployqt / install_name_tool have finished rewriting
+      # binaries. Signing first leaves invalid signatures on the copied Qt
+      # frameworks and crashes at launch on Apple Silicon
+      # (CODESIGNING / Invalid Page), which is what 1.7.4 did.
+      - name: Ad-hoc sign the app after deploy
+        run: |
+          set -euo pipefail
+          APP="build/src/nuchat.app"
+          xattr -cr "$APP" || true
+
+          # Leaf Mach-O files first (frameworks, dylibs, plugins, helpers).
+          find "$APP" -type f -exec sh -c '
+            for f; do
+              if [ -L "$f" ]; then
+                continue
+              fi
+              if file -b "$f" | grep -q "Mach-O"; then
+                echo "Signing $f"
+                codesign --force --sign - --timestamp=none "$f"
+              fi
+            done
+          ' sh {} +
+
+          # The bundle last. --deep covers anything the file loop missed.
+          codesign --force --deep --sign - --timestamp=none "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
 
       - name: Package DMG
         run: |
+          set -euo pipefail
           APP="build/src/nuchat.app"
-          if [ -d "$APP" ]; then
-            hdiutil create -volname NUchat -srcfolder "$APP" \
-              -ov -format UDZO nuchat-macos.dmg
+          hdiutil create -volname NUchat -srcfolder "$APP" \
+            -ov -format UDZO nuchat-macos.dmg
+          MOUNT="$RUNNER_TEMP/nuchat-dmg"
+          mkdir -p "$MOUNT"
+          hdiutil attach nuchat-macos.dmg -readonly -nobrowse -mountpoint "$MOUNT"
+          cleanup() { hdiutil detach "$MOUNT" || true; }
+          trap cleanup EXIT
+          if [ -d "$MOUNT/nuchat.app" ]; then
+            APP_IN_DMG="$MOUNT/nuchat.app"
+          elif [ -d "$MOUNT/NUchat.app" ]; then
+            APP_IN_DMG="$MOUNT/NUchat.app"
+          else
+            echo "no .app at the root of the DMG:" >&2
+            ls -la "$MOUNT" >&2
+            exit 1
           fi
+          # Confirm the image kept the signature and framework symlinks.
+          # Broken framework symlinks also invalidate signatures.
+          echo "Framework layout:"
+          ls -la "$APP_IN_DMG/Contents/Frameworks"
+          fw="$APP_IN_DMG/Contents/Frameworks/QtCore.framework"
+          if [ -d "$fw" ]; then
+            echo "QtCore.framework symlink structure:"
+            ls -la "$fw"
+            ls -la "$fw/Versions" || true
+          fi
+          codesign --verify --deep --strict --verbose=2 "$APP_IN_DMG"
 
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

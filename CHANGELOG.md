@@ -2,6 +2,11 @@
 
 All notable changes to NUchat are documented in this file.
 
+## [1.7.5] — 2026-12-01
+
+### Fixed
+- The macOS release app no longer crashes at launch on Apple Silicon with "Code Signature Invalid". The build now ad-hoc signs every bundled library after macdeployqt finishes rewriting them, then verifies the signature (including the copy inside the DMG) so a bad build fails in CI instead of on a user's Mac. If you already installed 1.7.4, repair it with `codesign --force --deep --sign - /Applications/nuchat.app`.
+
 ## [1.7.4] — 2026-10-30
 
 ### Fixed

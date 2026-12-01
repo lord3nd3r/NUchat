@@ -32,8 +32,10 @@ jobs:
               python3 \
               lua54 \
               hunspell \
-              qtkeychain-qt6 \
               pkgconf
+            # security/qtkeychain dropped flavors on 2026-11-19; the package
+            # is now qtkeychain (Qt 6). Keep the old name as a fallback.
+            pkg install -y qtkeychain || pkg install -y qtkeychain-qt6
           run: |
             cmake -B build \
               -DCMAKE_BUILD_TYPE=Release \

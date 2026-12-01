@@ -94,7 +94,7 @@ Qt Quick Controls is part of `qt6-declarative`. The old `qt6-quickcontrols2` pac
 pkg install cmake pkgconf qt6-base qt6-declarative python3 lua54 hunspell
 ```
 
-Optional keychain package: `qtkeychain-qt6`.
+Optional keychain package: `qtkeychain` (formerly `qtkeychain-qt6`).
 
 **macOS:** `brew install lua hunspell`. The macOS CI job installs Qt 6.8.3 with aqtinstall (see the Windows/macOS notes below). QtKeychain is a separate Qt 6 build.
 
@@ -156,7 +156,7 @@ QtKeychain is optional at build time:
 | Debian / Ubuntu | `qtkeychain-qt6-dev` |
 | Fedora | `qtkeychain-qt6-devel` |
 | Arch | `qtkeychain-qt6` |
-| FreeBSD | `qtkeychain-qt6` |
+| FreeBSD | `qtkeychain` |
 | macOS | QtKeychain built for Qt 6 (`brew` / a source build) |
 | Windows | QtKeychain built for the same Qt 6 used to compile NUchat |
 

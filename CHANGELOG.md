@@ -2,6 +2,11 @@
 
 All notable changes to NUchat are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Nix flake for NixOS and `nix` users: `nix run github:lord3nd3r/NUchat` and `nix profile install github:lord3nd3r/NUchat`.
+
 ## [1.7.5] — 2026-12-01
 
 ### Fixed

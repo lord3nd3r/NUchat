@@ -119,7 +119,35 @@ sudo make install
 
 Uses GNUInstallDirs — installs binary, desktop file, icon, and plugin/script directories. Uninstall with `sudo make uninstall`.
 
+### Nix / NixOS
+
+NUchat can be built and run with [Nix flakes](https://wiki.nixos.org/wiki/Flakes):
+
+```bash
+nix run github:lord3nd3r/NUchat
+```
+
+Install it into your Nix profile:
+
+```bash
+nix profile install github:lord3nd3r/NUchat
+```
+
+Or add it as a flake input:
+
+```nix
+{
+  inputs.nuchat.url = "github:lord3nd3r/NUchat";
+
+  # packages = [ nuchat.packages.${system}.default ];
+  # or overlays = [ nuchat.overlays.default ];  # then pkgs.nuchat
+}
+```
+
+The flake builds NUchat 1.7.5 with Qt 6, Lua, Python, Hunspell, and QtKeychain, matching the official release feature set.
+
 ### Continuous integration
+
 
 | Workflow | Qt | Tests |
 |----------|----|-------|

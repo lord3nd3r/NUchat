@@ -5,8 +5,8 @@ import QtQuick.Layouts 1.15
 Dialog {
     id: dlg
     title: "Ignore List"
-    width: 480
-    height: 400
+    width: 560
+    height: 440
     modal: true
     anchors.centerIn: parent
 
@@ -21,17 +21,27 @@ Dialog {
 
     function refreshList() {
         ignoreModel.clear()
-        var masks = ircManager.ignoreList()
-        for (var i = 0; i < masks.length; i++) {
-            ignoreModel.append({mask: masks[i]})
+        var entries = ircManager.ignoreEntries()
+        for (var i = 0; i < entries.length; i++) {
+            ignoreModel.append({mask: entries[i].mask, types: entries[i].types})
         }
+    }
+
+    // The types ticked above the list, e.g. ["CTCP", "PRIV"]
+    function selectedTypes() {
+        var out = []
+        for (var i = 0; i < typeRow.children.length; i++) {
+            var c = typeRow.children[i]
+            if (c.objectName !== "" && c.checked) out.push(c.objectName)
+        }
+        return out
     }
 
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 12; spacing: 8
 
         Text {
-            text: "Ignored nicks/masks — messages from matching users will be hidden."
+            text: "Ignored nicks/masks — the ticked kinds of message from matching users are hidden. CTCP also stops the automatic VERSION, PING and TIME replies."
             color: "#999"; font.pixelSize: 11; wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
@@ -54,7 +64,9 @@ Dialog {
                 onClicked: {
                     var mask = newIgnoreField.text.trim()
                     if (mask !== "") {
-                        ircManager.addIgnore(mask)
+                        var picked = selectedTypes()
+                        if (picked.length === 0) return
+                        ircManager.addIgnoreTypes(mask, picked)
                         newIgnoreField.text = ""
                         refreshList()
                     }
@@ -64,11 +76,31 @@ Dialog {
             }
         }
 
+        // Which kinds of message the new entry hides (all ticked = ALL)
+        RowLayout {
+            id: typeRow
+            Layout.fillWidth: true; spacing: 10
+            Repeater {
+                model: ["PRIV", "CHAN", "NOTI", "CTCP", "INVI", "DCC"]
+                CheckBox {
+                    required property string modelData
+                    objectName: modelData
+                    text: modelData
+                    checked: true
+                    padding: 0
+                    contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22; verticalAlignment: Text.AlignVCenter }
+                }
+            }
+            Item { Layout.fillWidth: true }
+        }
+
         Rectangle {
             Layout.fillWidth: true; height: 24; color: "#252526"
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                 Text { text: "Mask"; color: "#aaa"; font.pixelSize: 11; font.bold: true; Layout.fillWidth: true }
+                Text { text: "Ignores"; color: "#aaa"; font.pixelSize: 11; font.bold: true; Layout.preferredWidth: 150 }
+                Item { Layout.preferredWidth: 24 }
             }
         }
 
@@ -80,11 +112,13 @@ Dialog {
             delegate: Rectangle {
                 required property int index
                 required property string mask
+                required property string types
                 width: ignoreListView.width; height: 28
                 color: ignoreListView.currentIndex === index ? "#264f78" : (index % 2 === 0 ? "#2b2b2b" : "#2e2e2e")
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                     Text { text: mask; color: "#ccc"; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Text { text: types; color: "#9cdcfe"; font.pixelSize: 11; Layout.preferredWidth: 150; elide: Text.ElideRight }
                     Button {
                         text: "✕"
                         implicitWidth: 24; implicitHeight: 22

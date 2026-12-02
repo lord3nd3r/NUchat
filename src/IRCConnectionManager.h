@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QMap>
 #include <QObject>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
@@ -91,9 +92,38 @@ public:
   Q_INVOKABLE bool anyHighlight() const { return !m_highlighted.isEmpty(); }
 
   // ── Ignore list ──
+  // What an ignore entry hides. An entry with no explicit types hides ALL.
+  // CTCP ACTION (/me) is a message (PRIV or CHAN), not CTCP; a CTCP DCC offer
+  // is DCC, not CTCP.
+  enum IgnoreType {
+    IgnorePriv = 1,    // PRIV: private messages (and /me in a query)
+    IgnoreChan = 2,    // CHAN: channel messages (and /me in a channel)
+    IgnoreNotice = 4,  // NOTI: notices
+    IgnoreCtcp = 8,    // CTCP: CTCP requests and replies; also stops auto-replies
+    IgnoreInvite = 16, // INVI: channel invitations
+    IgnoreDcc = 32,    // DCC: DCC offers
+    IgnoreAll = 63
+  };
+  // Parse tokens such as "CTCP", "priv", "ALL" (case-insensitive; a token may
+  // hold several types joined by commas). Unrecognised tokens go to *unknown.
+  static int parseIgnoreTypes(const QStringList &tokens,
+                              QStringList *unknown = nullptr);
+  // "ALL", or the types joined by commas in a fixed order: "PRIV,CHAN,CTCP".
+  static QString ignoreTypesToString(int types);
+  // A bare nick becomes nick!*@*; anything with ! or @ is kept as typed.
+  static QString normalizeIgnoreMask(const QString &mask);
+
+  // addIgnore hides ALL. addIgnoreTypes sets exactly the given types for the
+  // mask, replacing the types an existing entry had.
   Q_INVOKABLE void addIgnore(const QString &mask);
+  Q_INVOKABLE void addIgnoreTypes(const QString &mask, const QStringList &types);
+  // removeIgnore deletes the entry. removeIgnoreTypes only takes the given
+  // types off it and deletes the entry once none are left.
   Q_INVOKABLE void removeIgnore(const QString &mask);
-  Q_INVOKABLE QStringList ignoreList() const;
+  Q_INVOKABLE void removeIgnoreTypes(const QString &mask, const QStringList &types);
+  Q_INVOKABLE QStringList ignoreList() const; // masks only
+  // [{mask, types}] where types reads "ALL" or "PRIV,CTCP".
+  Q_INVOKABLE QVariantList ignoreEntries() const;
   Q_INVOKABLE void clearIgnoreList();
 
   // ── Away log ──
@@ -180,7 +210,14 @@ private:
   QString serverNameFor(IrcConnection *conn) const;
   IrcConnection *connectionForServer(const QString &name) const;
   static QString gatherSysInfo();
-  bool isIgnored(const QString &nickOrMask) const;
+  // True when the full prefix nick!user@host matches an entry hiding `type`.
+  // Server prefixes (no ! or @) are never ignored.
+  bool isIgnored(const QString &prefix, int type) const;
+  // Same, but never ignores our own nick (ZNC echoes our own lines back).
+  bool isIgnoredFrom(IrcConnection *conn, const QString &prefix, int type) const;
+  bool ctcpRepliesEnabled() const;
+  void loadIgnores();
+  void saveIgnores();
   void extractUrls(const QString &text, const QString &nick,
                    const QString &channel);
   void executePerformCommands(const QString &server);
@@ -255,7 +292,12 @@ private:
   QMap<QString, QStringList> m_whoisBuffer;
 
   // ── Ignore list ──
-  QStringList m_ignoreList; // nick!user@host masks (wildcards supported)
+  struct IgnoreEntry {
+    QString mask;  // nick!user@host, wildcards * and ? supported
+    int types = IgnoreAll;
+    QRegularExpression re;
+  };
+  QList<IgnoreEntry> m_ignores;
 
   // ── DCC file transfer ──
   DccManager *m_dccManager = nullptr;

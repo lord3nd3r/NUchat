@@ -3,6 +3,7 @@
 #include "IrcIdentity.h"
 #include <QDateTime>
 #include <QObject>
+#include <functional>
 #include <QQueue>
 #include <QSet>
 #include <QStringList>
@@ -29,6 +30,14 @@ public:
     void connectToServer(const QString &host, quint16 port = 6697, bool useSsl = true);
     void disconnectFromServer(const QString &quitMsg = "NUchat");
     Q_INVOKABLE void sendRaw(const QString &line);
+
+    // Decides whether an incoming CTCP request (VERSION, PING, TIME) gets an
+    // automatic reply. Called with the sender's full prefix and the upper-case
+    // command. With no policy set, every request is answered. The manager sets
+    // one so ignored senders and the "Reply to CTCP requests" preference can
+    // suppress replies before anything is sent.
+    using CtcpReplyPolicy = std::function<bool(const QString &prefix, const QString &command)>;
+    void setCtcpReplyPolicy(CtcpReplyPolicy policy) { m_ctcpReplyPolicy = std::move(policy); }
 
     // Strip the default PREFIX symbols (~&@%+) from a nick. Connected
     // sessions should use IrcSupport::splitNick() so ISUPPORT PREFIX applies.
@@ -109,6 +118,7 @@ signals:
     void modeReceived(const QString &prefix, const QString &target, const QString &modeStr, const QStringList &params);
     void numericReceived(int code, const QStringList &params, const QString &trailing);
     void ctcpReceived(const QString &prefix, const QString &target, const QString &command, const QString &args);
+    void inviteReceived(const QString &prefix, const QString &target, const QString &channel);
     void namesReceived(const QString &channel, const QStringList &names);
     void errorOccurred(const QString &error);
 
@@ -183,6 +193,8 @@ private:
 
     // ── Multi-line CAP LS accumulation ──
     QString m_pendingCapLs;  // caps seen so far when server sends CAP * LS *
+
+    CtcpReplyPolicy m_ctcpReplyPolicy;
 
     // Set by eatCurrentLine() during rawLineReceived; consumed by processLine().
     bool m_eatCurrentLine = false;

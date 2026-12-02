@@ -2,10 +2,20 @@
 
 All notable changes to NUchat are documented in this file.
 
-## [Unreleased]
+## [1.7.6] — 2026-12-02
 
 ### Added
+- Ignore types, as in HexChat. `/ignore <mask> [types...]` hides only what you name: `PRIV`, `CHAN`, `NOTI`, `CTCP`, `INVI`, `DCC` or `ALL`. For example `/ignore *!*@* CTCP` ignores CTCP from everyone. With no types it still ignores everything, so existing ignore lists work unchanged. `/ignore` with no arguments lists each mask with its types, and `/unignore <mask> <types>` removes only those types.
+- CTCP ignore also stops the automatic VERSION, PING and TIME replies to that sender, and drops their CTCP requests and replies. `/me` actions are messages, so they stay visible.
+- The Ignore List dialog shows the types for each entry and has tick boxes for choosing them when you add a mask.
+- Preferences > Advanced > "Reply to CTCP requests" (on by default). When off, NUchat never answers CTCP VERSION, PING or TIME. The request is still shown in the server tab.
+- Channel invitations are now shown in the server tab ("nick invited you to #channel") unless the sender is ignored for `INVI`.
 - Nix flake for NixOS and `nix` users: `nix run github:lord3nd3r/NUchat` and `nix profile install github:lord3nd3r/NUchat`.
+
+### Changed
+- Ignore entries are stored in `ignore/entries` with their types. The old `ignore/list` is imported once on first start, and still lists the entries that ignore everything.
+- A full mask such as `bob!user@host` now has to match the user and host. Before, any user named `bob` was ignored whatever the host.
+- Ignoring never hides your own lines (for example the copies a ZNC echoes back) or server messages.
 
 ## [1.7.5] — 2026-12-01
 

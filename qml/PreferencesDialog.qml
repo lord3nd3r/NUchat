@@ -134,6 +134,7 @@ Dialog {
         chkCAP.checked              = boolSetting("adv/capNegotiation", true)
         txtPerformCmds.text         = appSettings.value("adv/performCommands", "/mode %n +x")
         chkShowRawIRC.checked       = boolSetting("adv/showRawIRC", boolSetting("adv/showRaw", false))
+        chkCtcpReplies.checked      = boolSetting("adv/ctcpReplies", true)
         txtCmdChar.text             = appSettings.value("adv/cmdChar", "/")
 
         // Plugin/Script dirs (tabs 14, 15)
@@ -1110,6 +1111,10 @@ Dialog {
                     CheckBox { id: chkShowRawIRC; text: "Show raw IRC in server tab"
                         onCheckedChanged: saveSetting("adv/showRawIRC", checked)
                         contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }
+                    CheckBox { id: chkCtcpReplies; text: "Reply to CTCP requests (VERSION, PING, TIME)"
+                        onCheckedChanged: saveSetting("adv/ctcpReplies", checked)
+                        contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }
+                    Text { text: "When off, NUchat never answers CTCP VERSION, PING or TIME; the request is still shown in the server tab. To drop CTCP from particular people, use /ignore <mask> CTCP."; color: "#888"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     RowLayout {
                         spacing: 8
                         enabled: false

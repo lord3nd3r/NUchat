@@ -27,7 +27,7 @@
 
       nuchat = pkgs: pkgs.stdenv.mkDerivation {
         pname = "nuchat";
-        version = "1.7.5";
+        version = "1.7.6";
 
         src = self;
 

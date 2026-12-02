@@ -67,7 +67,7 @@ Complete reference for all menu bar items, context menus, and dialogs.
 | WHOIS / DNS Lookup / Ping | WHOIS sends `WHOIS`. DNS Lookup sends `USERHOST` (it is not a DNS query). Ping sends a CTCP PING |
 | Send Private Message | Open a PM tab |
 | Direct Chat (DCC) / Send File (DCC) | Both open the DCC transfers dialog. There is no DCC CHAT. `/DCC` implements `SEND` only |
-| Ignore / Unignore / Ignore List | Manage ignore list |
+| Ignore / Unignore / Ignore List | Manage ignore list. Ignore and the context-menu Ignore hide everything from that nick. The Ignore List dialog lists each mask with the types it hides and adds masks with tick boxes for PRIV, CHAN, NOTI, CTCP, INVI and DCC (all ticked means ALL). See [`/IGNORE`](COMMANDS.md#ignore-types) |
 | Notify List | Placeholder. Prints "Notify list not yet implemented". `/NOTIFY` still manages the list |
 
 ### Settings
@@ -220,5 +220,5 @@ Appears when right-clicking a URL in the chat area.
 | **Text Events** | Format strings for join, part, quit, kick, nick change, topic, action, notice, CTCP. |
 | **Plugins** | The list is a static placeholder (`ExamplePlugin`). Load, Unload, and Reload have no handlers. The directory field is disabled. Saving Preferences still writes `plugin/directory`. The loader scans that key when it is non-empty. |
 | **Scripts** | The list is a static "No scripts loaded" label. Load, Unload, and Open Script Editor have no handlers. The directory field is disabled. `script/directory` is written on OK and is not read. Python and Lua load `~/.config/NUchat/scripts/`. The working controls are the Scripts menu and the Scripts dialog. The migration wizard button on this tab does open the wizard. |
-| **Advanced** | Encoding, IPv6, identify-before-join, turning CAP off, and the command character are disabled. CAP stays on. Perform commands are read. Raw IRC in the server tab is `adv/showRawIRC`. |
+| **Advanced** | Encoding, IPv6, identify-before-join, turning CAP off, and the command character are disabled. CAP stays on. Perform commands are read. Raw IRC in the server tab is `adv/showRawIRC`. "Reply to CTCP requests" (`adv/ctcpReplies`, on by default) turns the automatic VERSION, PING and TIME replies on or off. |
 | **Shortcuts** | Edits the `shortcut/*` sequences listed in [COMMANDS.md](COMMANDS.md). Clear a field to disable that shortcut. |

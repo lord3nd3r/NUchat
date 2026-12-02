@@ -819,8 +819,13 @@ void IrcConnection::processLine(const QString &line) {
       QString ctcpArgs = (sp >= 0) ? ctcp.mid(sp + 1) : "";
       // Auto-reply to common CTCPs
       QString nick = nickFromPrefix(prefix);
+      const bool autoReplyCmd = ctcpCmd == "VERSION" || ctcpCmd == "PING" ||
+                                ctcpCmd == "TIME";
       if (m_support.same(nick, m_nickname)) {
         // Relayed copy of a CTCP we sent from another client: never auto-reply.
+      } else if (autoReplyCmd && m_ctcpReplyPolicy &&
+                 !m_ctcpReplyPolicy(prefix, ctcpCmd)) {
+        // Suppressed by the user's settings or an ignore: no reply at all.
       } else if (ctcpCmd == "VERSION") {
         sendRaw("NOTICE " + nick +
                 " :\x01VERSION NUchat " NUCHAT_VERSION " (Qt6)\x01");
@@ -838,6 +843,9 @@ void IrcConnection::processLine(const QString &line) {
     if (params.size() < 2)
       return;
     emit noticeReceived(prefix, params[0], params[1]);
+  } else if (command == "INVITE") {
+    if (params.size() >= 2)
+      emit inviteReceived(prefix, params[0], params[1]);
   } else if (command == "JOIN") {
     QString channel = params.isEmpty() ? "" : params[0];
     emit joinReceived(prefix, channel);

@@ -52,7 +52,7 @@ add_test(NAME logger COMMAND test_logger)
 
 # ── test_managerrouting ───────────────────────────────────────────────────────
 add_executable(test_managerrouting test_managerrouting.cpp)
-target_link_libraries(test_managerrouting PRIVATE Qt6::Test Qt6::Widgets nuchatcore)
+target_link_libraries(test_managerrouting PRIVATE Qt6::Test Qt6::Network Qt6::Widgets nuchatcore)
 target_include_directories(test_managerrouting PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME managerrouting COMMAND test_managerrouting)
 # QTEST_MAIN builds a QApplication because this target links Qt Widgets.

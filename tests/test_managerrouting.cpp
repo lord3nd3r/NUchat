@@ -1,9 +1,19 @@
 #include <QtTest>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include "IRCConnectionManager.h"
 #include "IrcConnection.h"
 #include "MessageModel.h"
 #include "ServerChannelModel.h"
 #include "Settings.h"
+
+// Exposes processLine() so a test can feed raw server lines.
+class IrcConnectionTestable : public IrcConnection
+{
+public:
+    using IrcConnection::IrcConnection;
+    void feedLine(const QString &line) { processLine(line); }
+};
 
 class ManagerRoutingTest : public QObject
 {
@@ -328,6 +338,345 @@ private slots:
         QCOMPARE(model.data(model.index(0), MessageModel::TypeRole).toString(),
                  QStringLiteral("embed"));
         QVERIFY(modelText(model).contains(QStringLiteral("file:///tmp/pic.png")));
+    }
+
+    // ── Ignore types ────────────────────────────────────────────────────────
+
+    static IRCConnectionManager::IgnoreType I(int t)
+    {
+        return static_cast<IRCConnectionManager::IgnoreType>(t);
+    }
+
+    void testIgnoreTypeParsing()
+    {
+        using M = IRCConnectionManager;
+        QCOMPARE(M::parseIgnoreTypes(QStringList() << "ctcp"), int(M::IgnoreCtcp));
+        QCOMPARE(M::parseIgnoreTypes(QStringList() << "Priv" << "NOTI"),
+                 int(M::IgnorePriv | M::IgnoreNotice));
+        QCOMPARE(M::parseIgnoreTypes(QStringList() << "CTCP,dcc,Invi"),
+                 int(M::IgnoreCtcp | M::IgnoreDcc | M::IgnoreInvite));
+        QCOMPARE(M::parseIgnoreTypes(QStringList() << "all"), int(M::IgnoreAll));
+        QStringList unknown;
+        QCOMPARE(M::parseIgnoreTypes(QStringList() << "CTCP" << "bogus", &unknown),
+                 int(M::IgnoreCtcp));
+        QCOMPARE(unknown, QStringList() << "bogus");
+        QCOMPARE(M::parseIgnoreTypes(QStringList()), 0);
+
+        QCOMPARE(M::ignoreTypesToString(M::IgnoreAll), QStringLiteral("ALL"));
+        QCOMPARE(M::ignoreTypesToString(M::IgnoreCtcp | M::IgnorePriv),
+                 QStringLiteral("PRIV,CTCP"));
+        QCOMPARE(M::normalizeIgnoreMask(QStringLiteral("Bob")), QStringLiteral("Bob!*@*"));
+        QCOMPARE(M::normalizeIgnoreMask(QStringLiteral("*!*@*")), QStringLiteral("*!*@*"));
+        QCOMPARE(M::normalizeIgnoreMask(QStringLiteral("*@host")), QStringLiteral("*@host"));
+    }
+
+    void testIgnoreMaskAndTypeMatching()
+    {
+        using M = IRCConnectionManager;
+        IRCConnectionManager mgr;
+        Settings settings;
+        settings.remove(QStringLiteral("ignore/migrated"));
+        settings.remove(QStringLiteral("ignore/list"));
+        settings.remove(QStringLiteral("ignore/entries"));
+        mgr.setSettings(&settings);
+
+        mgr.addIgnoreTypes(QStringLiteral("*!*@*"), QStringList() << "CTCP");
+        QVERIFY(mgr.isIgnored(QStringLiteral("a!b@c"), M::IgnoreCtcp));
+        QVERIFY(!mgr.isIgnored(QStringLiteral("a!b@c"), M::IgnorePriv));
+        QVERIFY(!mgr.isIgnored(QStringLiteral("a!b@c"), M::IgnoreChan));
+        QVERIFY(!mgr.isIgnored(QStringLiteral("a!b@c"), M::IgnoreNotice));
+        // A server prefix is never ignored, even by *!*@*.
+        QVERIFY(!mgr.isIgnored(QStringLiteral("irc.example.net"), M::IgnoreCtcp));
+
+        // A bare nick is nick!*@*, case-insensitive, and ALL by default.
+        mgr.addIgnore(QStringLiteral("Bob"));
+        for (int t : {M::IgnorePriv, M::IgnoreChan, M::IgnoreNotice, M::IgnoreCtcp,
+                      M::IgnoreInvite, M::IgnoreDcc})
+            QVERIFY(mgr.isIgnored(QStringLiteral("bob!u@h"), I(t)));
+        QVERIFY(!mgr.isIgnored(QStringLiteral("bobby!u@h"), M::IgnorePriv));
+
+        // A full mask must match user and host too.
+        mgr.addIgnoreTypes(QStringLiteral("eve!bad@*.evil.net"), QStringList() << "priv");
+        QVERIFY(mgr.isIgnored(QStringLiteral("eve!bad@x.evil.net"), M::IgnorePriv));
+        QVERIFY(!mgr.isIgnored(QStringLiteral("eve!good@x.evil.net"), M::IgnorePriv));
+        QVERIFY(!mgr.isIgnored(QStringLiteral("eve!bad@x.evil.net"), M::IgnoreChan));
+
+        // Re-adding a mask replaces its types.
+        mgr.addIgnoreTypes(QStringLiteral("EVE!bad@*.evil.net"), QStringList() << "CHAN");
+        QVERIFY(!mgr.isIgnored(QStringLiteral("eve!bad@x.evil.net"), M::IgnorePriv));
+        QVERIFY(mgr.isIgnored(QStringLiteral("eve!bad@x.evil.net"), M::IgnoreChan));
+        QCOMPARE(mgr.ignoreList().size(), 3);
+
+        // removeIgnoreTypes takes only those types off; ALL minus CTCP is the rest.
+        mgr.removeIgnore(QStringLiteral("*!*@*")); // the CTCP-for-everyone entry
+        mgr.removeIgnoreTypes(QStringLiteral("bob"), QStringList() << "CTCP");
+        QVERIFY(!mgr.isIgnored(QStringLiteral("bob!u@h"), M::IgnoreCtcp));
+        QVERIFY(mgr.isIgnored(QStringLiteral("bob!u@h"), M::IgnorePriv));
+        mgr.removeIgnoreTypes(QStringLiteral("eve!bad@*.evil.net"), QStringList() << "CHAN");
+        QCOMPARE(mgr.ignoreList().size(), 1); // last type gone: entry removed
+        mgr.removeIgnore(QStringLiteral("bob"));
+        QVERIFY(!mgr.isIgnored(QStringLiteral("bob!u@h"), M::IgnorePriv));
+        mgr.clearIgnoreList();
+        QCOMPARE(mgr.ignoreList().size(), 0);
+        QVERIFY(!mgr.isIgnored(QStringLiteral("a!b@c"), M::IgnoreCtcp));
+    }
+
+    void testIgnoreMigrationFromOldList()
+    {
+        using M = IRCConnectionManager;
+        Settings settings;
+        settings.remove(QStringLiteral("ignore/migrated"));
+        settings.remove(QStringLiteral("ignore/entries"));
+        settings.setValue(QStringLiteral("ignore/list"),
+                          QStringList() << "spam!*@*" << "*!*@bad.host");
+        {
+            IRCConnectionManager mgr;
+            mgr.setSettings(&settings);
+            QCOMPARE(mgr.ignoreList(), QStringList() << "spam!*@*" << "*!*@bad.host");
+            const QVariantList entries = mgr.ignoreEntries();
+            QCOMPARE(entries.size(), 2);
+            QCOMPARE(entries.at(0).toMap().value("types").toString(), QStringLiteral("ALL"));
+            QVERIFY(mgr.isIgnored(QStringLiteral("spam!u@h"), M::IgnoreChan));
+            QVERIFY(mgr.isIgnored(QStringLiteral("x!y@bad.host"), M::IgnoreCtcp));
+            mgr.addIgnoreTypes(QStringLiteral("ctcponly"), QStringList() << "CTCP");
+        }
+        // Types survive a restart; the old key only lists ALL entries so an
+        // older build never hides more than the user asked for.
+        QVERIFY(settings.getBool(QStringLiteral("ignore/migrated"), false));
+        QCOMPARE(settings.value(QStringLiteral("ignore/list")).toStringList(),
+                 QStringList() << "spam!*@*" << "*!*@bad.host");
+        {
+            IRCConnectionManager mgr;
+            mgr.setSettings(&settings);
+            QCOMPARE(mgr.ignoreList().size(), 3);
+            QVERIFY(mgr.isIgnored(QStringLiteral("ctcponly!u@h"), M::IgnoreCtcp));
+            QVERIFY(!mgr.isIgnored(QStringLiteral("ctcponly!u@h"), M::IgnorePriv));
+            mgr.clearIgnoreList();
+        }
+        {
+            // Clearing must not resurrect the old list.
+            IRCConnectionManager mgr;
+            mgr.setSettings(&settings);
+            QCOMPARE(mgr.ignoreList().size(), 0);
+        }
+    }
+
+    void testCtcpIgnoreKeepsActionsAndHidesRequests()
+    {
+        IRCConnectionManager mgr;
+        Settings settings;
+        settings.remove(QStringLiteral("ignore/migrated"));
+        settings.remove(QStringLiteral("ignore/list"));
+        settings.remove(QStringLiteral("ignore/entries"));
+        mgr.setSettings(&settings);
+        MessageModel model;
+        ServerChannelModel tree;
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        IrcConnection *conn = attach(mgr, tree, QStringLiteral("alpha"));
+        const QString who = QStringLiteral("carol!c@host");
+
+        mgr.addIgnoreTypes(QStringLiteral("*!*@*"), QStringList() << "CTCP");
+        conn->ctcpReceived(who, QStringLiteral("Alice"), QStringLiteral("VERSION"), QString());
+        conn->ctcpReceived(who, QStringLiteral("#chan"), QStringLiteral("PING"), QStringLiteral("123"));
+        conn->noticeReceived(who, QStringLiteral("Alice"),
+                             QStringLiteral("\x01VERSION SomeClient 1.0\x01"));
+        QVERIFY(!historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"), QStringLiteral("carol")));
+        QVERIFY(!modelText(model).contains(QStringLiteral("carol")));
+
+        // /me, plain messages and plain notices still get through.
+        conn->ctcpReceived(who, QStringLiteral("#chan"), QStringLiteral("ACTION"), QStringLiteral("waves"));
+        conn->ctcpReceived(who, QStringLiteral("Alice"), QStringLiteral("ACTION"), QStringLiteral("pokes"));
+        conn->privmsgReceived(who, QStringLiteral("#chan"), QStringLiteral("hello"));
+        conn->noticeReceived(who, QStringLiteral("Alice"), QStringLiteral("plain notice"));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("#chan"), QStringLiteral("* carol waves")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("carol"), QStringLiteral("* carol pokes")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("#chan"), QStringLiteral("<carol> hello")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"), QStringLiteral("-carol- plain notice")));
+
+        // Without a CTCP ignore the request is shown as before.
+        mgr.clearIgnoreList();
+        conn->ctcpReceived(who, QStringLiteral("Alice"), QStringLiteral("VERSION"), QString());
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"),
+                           QStringLiteral("CTCP VERSION from carol")));
+    }
+
+    void testIgnoreTypesPerMessageKind()
+    {
+        IRCConnectionManager mgr;
+        Settings settings;
+        settings.remove(QStringLiteral("ignore/migrated"));
+        settings.remove(QStringLiteral("ignore/list"));
+        settings.remove(QStringLiteral("ignore/entries"));
+        mgr.setSettings(&settings);
+        MessageModel model;
+        ServerChannelModel tree;
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        IrcConnection *conn = attach(mgr, tree, QStringLiteral("alpha"));
+        const QString dan = QStringLiteral("dan!d@host");
+
+        mgr.addIgnoreTypes(QStringLiteral("dan"), QStringList() << "PRIV" << "NOTI" << "INVI");
+        conn->privmsgReceived(dan, QStringLiteral("Alice"), QStringLiteral("secret pm"));
+        conn->privmsgReceived(dan, QStringLiteral("#chan"), QStringLiteral("public hi"));
+        conn->noticeReceived(dan, QStringLiteral("Alice"), QStringLiteral("a notice"));
+        conn->inviteReceived(dan, QStringLiteral("Alice"), QStringLiteral("#join-me"));
+        QVERIFY(!historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("dan"), QStringLiteral("secret pm")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("#chan"), QStringLiteral("<dan> public hi")));
+        QVERIFY(!historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"), QStringLiteral("a notice")));
+        QVERIFY(!historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"), QStringLiteral("#join-me")));
+
+        // CHAN only: the channel line is hidden, the PM is shown.
+        mgr.addIgnoreTypes(QStringLiteral("dan"), QStringList() << "CHAN");
+        conn->privmsgReceived(dan, QStringLiteral("#chan"), QStringLiteral("hidden now"));
+        conn->privmsgReceived(dan, QStringLiteral("Alice"), QStringLiteral("pm visible"));
+        conn->inviteReceived(dan, QStringLiteral("Alice"), QStringLiteral("#join-me"));
+        QVERIFY(!historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("#chan"), QStringLiteral("hidden now")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("dan"), QStringLiteral("pm visible")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"),
+                           QStringLiteral("dan invited you to #join-me")));
+    }
+
+    void testIgnoreNeverHidesOurOwnLines()
+    {
+        IRCConnectionManager mgr;
+        Settings settings;
+        settings.remove(QStringLiteral("ignore/migrated"));
+        settings.remove(QStringLiteral("ignore/list"));
+        settings.remove(QStringLiteral("ignore/entries"));
+        mgr.setSettings(&settings);
+        MessageModel model;
+        ServerChannelModel tree;
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        IrcConnection *conn = attach(mgr, tree, QStringLiteral("alpha"));
+        mgr.addIgnore(QStringLiteral("*!*@*"));
+        // ZNC echoes a line we typed on another client.
+        conn->privmsgReceived(QStringLiteral("alice!me@home"), QStringLiteral("#chan"),
+                              QStringLiteral("my own words"));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("#chan"), QStringLiteral("my own words")));
+        conn->privmsgReceived(QStringLiteral("bob!b@h"), QStringLiteral("#chan"),
+                              QStringLiteral("not shown"));
+        QVERIFY(!historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("#chan"), QStringLiteral("not shown")));
+    }
+
+    void testIgnoreSlashCommands()
+    {
+        IRCConnectionManager mgr;
+        Settings settings;
+        settings.remove(QStringLiteral("ignore/migrated"));
+        settings.remove(QStringLiteral("ignore/list"));
+        settings.remove(QStringLiteral("ignore/entries"));
+        mgr.setSettings(&settings);
+        MessageModel model;
+        ServerChannelModel tree;
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        IrcConnection *conn = attach(mgr, tree, QStringLiteral("alpha"));
+        mgr.m_activeServer = QStringLiteral("alpha");
+        mgr.m_activeChannel = QStringLiteral("#chan");
+        model.setBufferContext(QStringLiteral("alpha"), QStringLiteral("#chan"));
+        auto run = [&](const char *cmd, const QString &args) {
+            return mgr.handleSlashCommand(conn, QStringLiteral("#chan"),
+                                          QString::fromLatin1(cmd), args);
+        };
+
+        QVERIFY(run("IGNORE", QStringLiteral("*!*@* CTCP")));
+        QCOMPARE(mgr.ignoreEntries().size(), 1);
+        QCOMPARE(mgr.ignoreEntries().at(0).toMap().value("mask").toString(), QStringLiteral("*!*@*"));
+        QCOMPARE(mgr.ignoreEntries().at(0).toMap().value("types").toString(), QStringLiteral("CTCP"));
+
+        QVERIFY(run("IGNORE", QStringLiteral("troll")));
+        QVERIFY(run("IGNORE", QStringLiteral("pest priv,noti")));
+        QVERIFY(run("IGNORE", QString()));
+        QVERIFY(modelText(model).contains(QStringLiteral("troll!*@*  [ALL]")));
+        QVERIFY(modelText(model).contains(QStringLiteral("pest!*@*  [PRIV,NOTI]")));
+        QVERIFY(modelText(model).contains(QStringLiteral("*!*@*  [CTCP]")));
+
+        // An unknown type adds nothing and says why.
+        QVERIFY(run("IGNORE", QStringLiteral("newguy bogus")));
+        QCOMPARE(mgr.ignoreEntries().size(), 3);
+        QVERIFY(modelText(model).contains(QStringLiteral("Unknown ignore type: bogus")));
+
+        QVERIFY(run("UNIGNORE", QStringLiteral("pest noti")));
+        QVERIFY(mgr.isIgnored(QStringLiteral("pest!u@h"), IRCConnectionManager::IgnorePriv));
+        QVERIFY(!mgr.isIgnored(QStringLiteral("pest!u@h"), IRCConnectionManager::IgnoreNotice));
+        QVERIFY(run("UNIGNORE", QStringLiteral("pest")));
+        QVERIFY(run("UNIGNORE", QStringLiteral("troll")));
+        QCOMPARE(mgr.ignoreEntries().size(), 1);
+    }
+
+    void testCtcpAutoReplyHonoursIgnoreAndPreference()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+        // The manager is declared last so it is destroyed first: closing the
+        // connection reports to the model, tree and settings.
+        Settings settings;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        settings.remove(QStringLiteral("ignore/migrated"));
+        settings.remove(QStringLiteral("ignore/list"));
+        settings.remove(QStringLiteral("ignore/entries"));
+        settings.remove(QStringLiteral("adv/ctcpReplies"));
+        mgr.setSettings(&settings);
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+
+        auto *conn = new IrcConnectionTestable;
+        conn->setNickname(QStringLiteral("Alice"));
+        mgr.m_connections.append(conn);
+        mgr.m_connToName.insert(conn, QStringLiteral("alpha"));
+        mgr.wireConnection(conn);
+        tree.addServer(QStringLiteral("alpha"));
+        conn->connectToServer(QStringLiteral("127.0.0.1"), server.serverPort(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        QTcpSocket *peer = server.nextPendingConnection();
+        QVERIFY(peer);
+        QByteArray received;
+        auto pump = [&]() {
+            QTest::qWait(50);
+            received += peer->readAll();
+        };
+        // The registration burst fills the flood allowance, so replies can be
+        // queued behind it. Let the stream settle.
+        QTest::qWait(300);
+        pump();
+
+        // 1. Default: replies on.
+        conn->feedLine(QStringLiteral(":bob!b@h PRIVMSG Alice :\x01VERSION\x01"));
+        // 2. CTCP-ignored sender: no reply, no line.
+        mgr.addIgnoreTypes(QStringLiteral("carol"), QStringList() << "CTCP");
+        conn->feedLine(QStringLiteral(":carol!c@h PRIVMSG Alice :\x01VERSION\x01"));
+        conn->feedLine(QStringLiteral(":carol!c@h PRIVMSG Alice :\x01PING 99\x01"));
+        // A sender ignored for other types only still gets its reply.
+        mgr.addIgnoreTypes(QStringLiteral("frank"), QStringList() << "PRIV");
+        conn->feedLine(QStringLiteral(":frank!f@h PRIVMSG Alice :\x01TIME\x01"));
+        // 3. Preference off: nobody gets a reply, but the request is shown.
+        settings.setBool(QStringLiteral("adv/ctcpReplies"), false);
+        conn->feedLine(QStringLiteral(":dave!d@h PRIVMSG Alice :\x01VERSION\x01"));
+        conn->feedLine(QStringLiteral(":dave!d@h PRIVMSG Alice :\x01PING 7\x01"));
+        // 4. Back on: erin is answered. It arrives after everything above, so
+        // once it is here the earlier (absent) replies would have been too.
+        settings.setBool(QStringLiteral("adv/ctcpReplies"), true);
+        conn->feedLine(QStringLiteral(":erin!e@h PRIVMSG Alice :\x01PING 42\x01"));
+
+        QTRY_VERIFY_WITH_TIMEOUT((pump(), received.contains("NOTICE erin :\x01PING 42\x01")), 8000);
+        QTRY_VERIFY_WITH_TIMEOUT((pump(), received.contains("NOTICE frank :\x01TIME")), 8000);
+        QVERIFY(received.contains("NOTICE bob :\x01VERSION NUchat"));
+        QVERIFY(!received.contains("NOTICE carol"));
+        QVERIFY(!received.contains("NOTICE dave"));
+
+        QVERIFY(!historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"),
+                            QStringLiteral("from carol")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"),
+                           QStringLiteral("CTCP VERSION from dave")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"),
+                           QStringLiteral("CTCP PING from dave: 7")));
+        QVERIFY(historyHas(mgr, QStringLiteral("alpha"), QStringLiteral("alpha"),
+                           QStringLiteral("CTCP VERSION from bob")));
     }
 
 private:

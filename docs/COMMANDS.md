@@ -112,8 +112,38 @@ A line that starts with `//` is sent as a normal message with one slash removed,
 
 | Command | Aliases | Description |
 |---------|---------|-------------|
-| `/IGNORE` | | Add to ignore list. With no arguments, print the current list |
-| `/UNIGNORE` | | Remove from ignore list |
+| `/IGNORE [<mask> [types...]]` | | Add a mask to the ignore list, or list the masks and their types when given no arguments. See [Ignore types](#ignore-types) |
+| `/UNIGNORE <mask> [types...]` | | Remove a mask from the ignore list, or only the given types from it |
+
+### Ignore types
+
+`/ignore <mask> [types...]` hides only the kinds of traffic you name. The types are case-insensitive and can be separated by spaces or commas. With no types the mask is ignored for everything (`ALL`), which is how `/ignore` always behaved.
+
+| Type | Hides |
+|------|-------|
+| `PRIV` | Private messages, and `/me` in a query |
+| `CHAN` | Channel messages, and `/me` in a channel |
+| `NOTI` | Notices |
+| `CTCP` | CTCP requests and replies (VERSION, PING, TIME and so on). NUchat also stops sending its automatic VERSION, PING and TIME replies to that sender |
+| `INVI` | Channel invitations |
+| `DCC` | DCC offers |
+| `ALL` | Everything above |
+
+A bare nick such as `bob` means `bob!*@*`. A mask is `nick!user@host`, where `*` matches any run of characters and `?` matches one character. Server messages and your own lines are never ignored.
+
+`/me` actions count as messages (`PRIV` or `CHAN`), not CTCP, so `/ignore *!*@* CTCP` leaves them visible.
+
+Adding a mask that is already on the list replaces its types: `/ignore bob CTCP` after `/ignore bob` leaves bob ignored for CTCP only. `/unignore bob CTCP` takes only CTCP off bob's entry, and `/unignore bob` removes the entry.
+
+```
+/ignore *!*@* CTCP           ignore CTCP from everyone
+/ignore spammer PRIV NOTI    no private messages or notices from spammer
+/ignore *!*@*.example.net    ignore everything from that domain
+/unignore spammer NOTI       notices from spammer are allowed again
+/ignore                      list masks and their types
+```
+
+To stop NUchat answering CTCP requests from everybody, turn off Preferences > Advanced > "Reply to CTCP requests". The request is still shown in the server tab.
 
 ## Client commands
 

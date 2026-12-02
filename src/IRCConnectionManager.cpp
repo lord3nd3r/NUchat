@@ -68,12 +68,7 @@ void IRCConnectionManager::setLogger(Logger *logger) { m_logger = logger; }
 
 void IRCConnectionManager::setSettings(Settings *settings) {
   m_settings = settings;
-  // Load ignore list from settings
-  if (m_settings) {
-    QVariant stored = m_settings->value("ignore/list");
-    if (stored.isValid())
-      m_ignoreList = stored.toStringList();
-  }
+  loadIgnores();
 }
 
 void IRCConnectionManager::connectToServer(
@@ -665,7 +660,9 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
                 prefix.contains('!') ? prefix.section('!', 0, 0) : prefix;
 
             // ── Ignore list filtering ──
-            if (isIgnored(prefix) || isIgnored(nick))
+            if (isIgnoredFrom(conn, prefix,
+                              conn->support().isChannel(target) ? IgnoreChan
+                                                                : IgnorePriv))
               return;
 
             QString channel = target;
@@ -719,7 +716,12 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
                 prefix.contains('!') ? prefix.section('!', 0, 0) : prefix;
 
             // ── Ignore list filtering ──
-            if (isIgnored(prefix) || isIgnored(nick))
+            // A CTCP reply (VERSION, PING...) arrives as a NOTICE wrapped in
+            // \x01. It is CTCP, not a notice.
+            const bool ctcpReply =
+                message.startsWith(QChar(0x01)) && message.endsWith(QChar(0x01));
+            if (isIgnoredFrom(conn, prefix,
+                              ctcpReply ? IgnoreCtcp : IgnoreNotice))
               return;
 
             QString text = "-" + nick + "- " + message;
@@ -1053,7 +1055,15 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
                 prefix.contains('!') ? prefix.section('!', 0, 0) : prefix;
 
             // ── Ignore list filtering ──
-            if (isIgnored(prefix) || isIgnored(nick))
+            // /me is a message, DCC offers have their own type, everything
+            // else (VERSION, PING, TIME, ...) is CTCP.
+            int ignoreType = IgnoreCtcp;
+            if (command == "ACTION")
+              ignoreType = conn->support().isChannel(target) ? IgnoreChan
+                                                              : IgnorePriv;
+            else if (command == "DCC")
+              ignoreType = IgnoreDcc;
+            if (isIgnoredFrom(conn, prefix, ignoreType))
               return;
 
             // Determine the proper destination channel
@@ -1121,6 +1131,35 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
                 m_msgModel->addMessage("system", text);
             }
           });
+
+  // INVITE
+  connect(conn, &IrcConnection::inviteReceived, this,
+          [this, conn](const QString &prefix, const QString &target,
+                       const QString &channel) {
+            // Only invitations addressed to us (not invite-notify copies).
+            if (!conn->support().same(target, conn->nickname()))
+              return;
+            if (isIgnoredFrom(conn, prefix, IgnoreInvite))
+              return;
+            QString srv = serverNameFor(conn);
+            if (srv.isEmpty())
+              return;
+            QString nick =
+                prefix.contains('!') ? prefix.section('!', 0, 0) : prefix;
+            const QString text = nick + " invited you to " + channel;
+            appendToChannel(srv, srv, "system", text);
+            if (m_msgModel && isViewing(srv, srv))
+              m_msgModel->addMessage("system", text);
+          });
+
+  // Auto-replies to CTCP VERSION/PING/TIME: off when the user turned them off
+  // or the sender is CTCP-ignored. The connection asks before it sends.
+  conn->setCtcpReplyPolicy(
+      [this, conn](const QString &prefix, const QString &) {
+        if (!ctcpRepliesEnabled())
+          return false;
+        return !isIgnoredFrom(conn, prefix, IgnoreCtcp);
+      });
 
   // NAMES list
   connect(conn, &IrcConnection::namesReceived, this,
@@ -1763,73 +1802,235 @@ IRCConnectionManager::connectionForServer(const QString &name) const {
 //  Ignore List
 // ═══════════════════════════════════════════════════════════════════
 
-void IRCConnectionManager::addIgnore(const QString &mask) {
-  QString normalized = mask;
-  // If it's just a nick (no ! or @), convert to nick!*@*
-  if (!normalized.contains('!') && !normalized.contains('@'))
-    normalized = normalized + "!*@*";
-  if (!m_ignoreList.contains(normalized, Qt::CaseInsensitive)) {
-    m_ignoreList.append(normalized);
-    if (m_settings) {
-      m_settings->setValue("ignore/list", m_ignoreList);
-      m_settings->sync();
+namespace {
+struct IgnoreTypeName {
+  const char *name;
+  int bit;
+};
+// Display and storage order.
+const IgnoreTypeName kIgnoreTypeNames[] = {
+    {"PRIV", IRCConnectionManager::IgnorePriv},
+    {"CHAN", IRCConnectionManager::IgnoreChan},
+    {"NOTI", IRCConnectionManager::IgnoreNotice},
+    {"CTCP", IRCConnectionManager::IgnoreCtcp},
+    {"INVI", IRCConnectionManager::IgnoreInvite},
+    {"DCC", IRCConnectionManager::IgnoreDcc},
+};
+
+QRegularExpression ignoreMaskRegex(const QString &mask) {
+  // * matches any run of characters, ? matches one.
+  QString regex = QRegularExpression::escape(mask);
+  regex.replace("\\*", ".*").replace("\\?", ".");
+  return QRegularExpression("^" + regex + "$",
+                            QRegularExpression::CaseInsensitiveOption);
+}
+} // namespace
+
+int IRCConnectionManager::parseIgnoreTypes(const QStringList &tokens,
+                                           QStringList *unknown) {
+  int types = 0;
+  for (const QString &token : tokens) {
+    for (const QString &part : token.split(',', Qt::SkipEmptyParts)) {
+      const QString word = part.trimmed().toUpper();
+      if (word.isEmpty())
+        continue;
+      if (word == QLatin1String("ALL")) {
+        types |= IgnoreAll;
+        continue;
+      }
+      bool known = false;
+      for (const auto &t : kIgnoreTypeNames) {
+        if (word == QLatin1String(t.name)) {
+          types |= t.bit;
+          known = true;
+          break;
+        }
+      }
+      if (!known && unknown)
+        unknown->append(part.trimmed());
     }
+  }
+  return types;
+}
+
+QString IRCConnectionManager::ignoreTypesToString(int types) {
+  types &= IgnoreAll;
+  if (types == IgnoreAll)
+    return QStringLiteral("ALL");
+  QStringList names;
+  for (const auto &t : kIgnoreTypeNames)
+    if (types & t.bit)
+      names << QLatin1String(t.name);
+  return names.join(',');
+}
+
+QString IRCConnectionManager::normalizeIgnoreMask(const QString &mask) {
+  QString normalized = mask.trimmed();
+  // If it's just a nick (no ! or @), convert to nick!*@*
+  if (!normalized.isEmpty() && !normalized.contains('!') &&
+      !normalized.contains('@'))
+    normalized += QStringLiteral("!*@*");
+  return normalized;
+}
+
+void IRCConnectionManager::loadIgnores() {
+  m_ignores.clear();
+  if (!m_settings)
+    return;
+  auto append = [this](const QString &mask, int types) {
+    const QString normalized = normalizeIgnoreMask(mask);
+    if (normalized.isEmpty())
+      return;
+    for (const IgnoreEntry &e : std::as_const(m_ignores))
+      if (e.mask.compare(normalized, Qt::CaseInsensitive) == 0)
+        return;
+    m_ignores.append({normalized, types, ignoreMaskRegex(normalized)});
+  };
+  // "ignore/entries" holds "mask TYPES" strings. Releases before 1.7.6 kept
+  // plain masks in "ignore/list", which all meant ALL. Import those once.
+  if (m_settings->getBool(QStringLiteral("ignore/migrated"), false)) {
+    for (const QString &line :
+         m_settings->value("ignore/entries").toStringList()) {
+      const int sp = line.lastIndexOf(' ');
+      if (sp < 0) {
+        append(line, IgnoreAll);
+        continue;
+      }
+      int types = parseIgnoreTypes(QStringList() << line.mid(sp + 1));
+      append(line.left(sp), types ? types : IgnoreAll);
+    }
+    return;
+  }
+  const QVariant stored = m_settings->value("ignore/list");
+  if (stored.isValid())
+    for (const QString &mask : stored.toStringList())
+      append(mask, IgnoreAll);
+  saveIgnores();
+}
+
+void IRCConnectionManager::saveIgnores() {
+  if (!m_settings)
+    return;
+  QStringList entries;
+  QStringList allOnly; // what a pre-1.7.6 build understands
+  for (const IgnoreEntry &e : std::as_const(m_ignores)) {
+    entries << e.mask + ' ' + ignoreTypesToString(e.types);
+    if (e.types == IgnoreAll)
+      allOnly << e.mask;
+  }
+  m_settings->setValue("ignore/entries", entries);
+  // Partial entries are left out of the old key so a downgrade never hides
+  // more than the user asked for.
+  m_settings->setValue("ignore/list", allOnly);
+  m_settings->setValue("ignore/migrated", true);
+  m_settings->sync();
+}
+
+void IRCConnectionManager::addIgnore(const QString &mask) {
+  addIgnoreTypes(mask, QStringList() << QStringLiteral("ALL"));
+}
+
+void IRCConnectionManager::addIgnoreTypes(const QString &mask,
+                                          const QStringList &typeNames) {
+  const QString normalized = normalizeIgnoreMask(mask);
+  if (normalized.isEmpty())
+    return;
+  int types = parseIgnoreTypes(typeNames);
+  if (types == 0)
+    types = IgnoreAll;
+  bool changed = true;
+  bool found = false;
+  for (IgnoreEntry &e : m_ignores) {
+    if (e.mask.compare(normalized, Qt::CaseInsensitive) == 0) {
+      changed = e.types != types;
+      e.types = types; // replaces, does not merge
+      found = true;
+      break;
+    }
+  }
+  if (!found)
+    m_ignores.append({normalized, types, ignoreMaskRegex(normalized)});
+  if (changed) {
+    saveIgnores();
     emit ignoreListChanged();
   }
 }
 
 void IRCConnectionManager::removeIgnore(const QString &mask) {
-  QString normalized = mask;
-  if (!normalized.contains('!') && !normalized.contains('@'))
-    normalized = normalized + "!*@*";
+  removeIgnoreTypes(mask, QStringList() << QStringLiteral("ALL"));
+}
+
+void IRCConnectionManager::removeIgnoreTypes(const QString &mask,
+                                             const QStringList &typeNames) {
+  const QString normalized = normalizeIgnoreMask(mask);
+  int types = parseIgnoreTypes(typeNames);
+  if (types == 0)
+    types = IgnoreAll;
   // Case-insensitive removal
-  for (int i = m_ignoreList.size() - 1; i >= 0; --i) {
-    if (m_ignoreList[i].compare(normalized, Qt::CaseInsensitive) == 0) {
-      m_ignoreList.removeAt(i);
-    }
+  for (int i = m_ignores.size() - 1; i >= 0; --i) {
+    if (m_ignores[i].mask.compare(normalized, Qt::CaseInsensitive) != 0)
+      continue;
+    m_ignores[i].types &= ~types;
+    if (m_ignores[i].types == 0)
+      m_ignores.removeAt(i);
   }
-  if (m_settings) {
-    m_settings->setValue("ignore/list", m_ignoreList);
-    m_settings->sync();
-  }
+  saveIgnores();
   emit ignoreListChanged();
 }
 
-QStringList IRCConnectionManager::ignoreList() const { return m_ignoreList; }
+QStringList IRCConnectionManager::ignoreList() const {
+  QStringList masks;
+  for (const IgnoreEntry &e : m_ignores)
+    masks << e.mask;
+  return masks;
+}
+
+QVariantList IRCConnectionManager::ignoreEntries() const {
+  QVariantList out;
+  for (const IgnoreEntry &e : m_ignores) {
+    QVariantMap m;
+    m["mask"] = e.mask;
+    m["types"] = ignoreTypesToString(e.types);
+    out << m;
+  }
+  return out;
+}
 
 void IRCConnectionManager::clearIgnoreList() {
-  m_ignoreList.clear();
-  if (m_settings) {
-    m_settings->setValue("ignore/list", m_ignoreList);
-    m_settings->sync();
-  }
+  m_ignores.clear();
+  saveIgnores();
   emit ignoreListChanged();
 }
 
-bool IRCConnectionManager::isIgnored(const QString &nickOrMask) const {
-  if (m_ignoreList.isEmpty())
+bool IRCConnectionManager::isIgnored(const QString &prefix, int type) const {
+  if (m_ignores.isEmpty())
     return false;
-
-  for (const QString &pattern : m_ignoreList) {
-    // Convert the ignore mask pattern to a regex: * → .*, ? → .
-    QString regex = QRegularExpression::escape(pattern);
-    regex.replace("\\*", ".*").replace("\\?", ".");
-    QRegularExpression re("^" + regex + "$",
-                          QRegularExpression::CaseInsensitiveOption);
-    if (re.match(nickOrMask).hasMatch())
+  // A server prefix is a bare host name. Never ignore those.
+  if (!prefix.contains('!') && !prefix.contains('@'))
+    return false;
+  for (const IgnoreEntry &e : m_ignores) {
+    if ((e.types & type) && e.re.match(prefix).hasMatch())
       return true;
-    // Also try matching just the nick part if the input is a full prefix
-    if (nickOrMask.contains('!')) {
-      QString nick = nickOrMask.section('!', 0, 0);
-      // Check if the pattern is a simple nick!*@* pattern
-      QString patternNick = pattern.section('!', 0, 0);
-      if (!patternNick.contains('*') && !patternNick.contains('?')) {
-        if (nick.compare(patternNick, Qt::CaseInsensitive) == 0)
-          return true;
-      }
-    }
   }
   return false;
+}
+
+bool IRCConnectionManager::isIgnoredFrom(IrcConnection *conn,
+                                         const QString &prefix,
+                                         int type) const {
+  if (m_ignores.isEmpty())
+    return false;
+  const QString nick =
+      prefix.contains('!') ? prefix.section('!', 0, 0) : prefix;
+  // Never ignore ourselves (ZNC echoes our own lines back to us).
+  if (conn && conn->support().same(nick, conn->nickname()))
+    return false;
+  return isIgnored(prefix, type);
+}
+
+bool IRCConnectionManager::ctcpRepliesEnabled() const {
+  return !m_settings ||
+         m_settings->getBool(QStringLiteral("adv/ctcpReplies"), true);
 }
 
 // ═══════════════════════════════════════════════════════════════════

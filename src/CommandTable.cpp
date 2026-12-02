@@ -292,28 +292,59 @@ void IRCConnectionManager::initCommandTable() {
   // ═══════════════════════════════════════════════════
 
   T["IGNORE"] = [this](IrcConnection *, const QString &, const QString &args) -> bool {
-    if (args.trimmed().isEmpty()) {
-      if (m_ignoreList.isEmpty()) {
-        if (m_msgModel) m_msgModel->addMessage("system", "Ignore list is empty");
+    auto say = [this](const QString &text) {
+      if (m_msgModel) m_msgModel->addMessage("system", text);
+    };
+    const QStringList words = args.simplified().split(' ', Qt::SkipEmptyParts);
+    if (words.isEmpty()) {
+      const QVariantList entries = ignoreEntries();
+      if (entries.isEmpty()) {
+        say("Ignore list is empty");
       } else {
-        if (m_msgModel) m_msgModel->addMessage("system",
-            "Ignore list (" + QString::number(m_ignoreList.size()) + " entries):");
-        for (const auto &mask : m_ignoreList)
-          if (m_msgModel) m_msgModel->addMessage("system", "  " + mask);
+        say("Ignore list (" + QString::number(entries.size()) + " entries):");
+        for (const QVariant &v : entries) {
+          const QVariantMap m = v.toMap();
+          say("  " + m.value("mask").toString() + "  [" + m.value("types").toString() + "]");
+        }
       }
-    } else {
-      addIgnore(args.trimmed());
-      if (m_msgModel) m_msgModel->addMessage("system", "Added to ignore list: " + args.trimmed());
+      return true;
     }
+    const QString mask = words.first();
+    const QStringList typeWords = words.mid(1);
+    QStringList unknown;
+    const int types = parseIgnoreTypes(typeWords, &unknown);
+    if (!unknown.isEmpty() || (!typeWords.isEmpty() && types == 0)) {
+      say("Unknown ignore type: " + (unknown.isEmpty() ? typeWords.join(' ') : unknown.join(' ')) +
+          ". Types: PRIV CHAN NOTI CTCP INVI DCC ALL");
+      return true;
+    }
+    addIgnoreTypes(mask, typeWords);
+    say("Added to ignore list: " + normalizeIgnoreMask(mask) + "  [" +
+        ignoreTypesToString(types ? types : IgnoreAll) + "]");
     return true;
   };
   T["UNIGNORE"] = [this](IrcConnection *, const QString &, const QString &args) -> bool {
-    if (args.trimmed().isEmpty()) {
-      if (m_msgModel) m_msgModel->addMessage("system", "Usage: /UNIGNORE <nick!user@host>");
-    } else {
-      removeIgnore(args.trimmed());
-      if (m_msgModel) m_msgModel->addMessage("system", "Removed from ignore list: " + args.trimmed());
+    auto say = [this](const QString &text) {
+      if (m_msgModel) m_msgModel->addMessage("system", text);
+    };
+    const QStringList words = args.simplified().split(' ', Qt::SkipEmptyParts);
+    if (words.isEmpty()) {
+      say("Usage: /UNIGNORE <nick!user@host> [PRIV|CHAN|NOTI|CTCP|INVI|DCC|ALL ...]");
+      return true;
     }
+    const QString mask = words.first();
+    const QStringList typeWords = words.mid(1);
+    QStringList unknown;
+    const int types = parseIgnoreTypes(typeWords, &unknown);
+    if (!unknown.isEmpty() || (!typeWords.isEmpty() && types == 0)) {
+      say("Unknown ignore type: " + (unknown.isEmpty() ? typeWords.join(' ') : unknown.join(' ')) +
+          ". Types: PRIV CHAN NOTI CTCP INVI DCC ALL");
+      return true;
+    }
+    removeIgnoreTypes(mask, typeWords);
+    say(typeWords.isEmpty() || types == IgnoreAll
+            ? "Removed from ignore list: " + normalizeIgnoreMask(mask)
+            : "No longer ignoring " + ignoreTypesToString(types) + " from " + normalizeIgnoreMask(mask));
     return true;
   };
 

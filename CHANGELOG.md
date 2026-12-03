@@ -5,7 +5,7 @@ All notable changes to NUchat are documented in this file.
 ## [Unreleased]
 
 ### Added
-- Linux packages: a `.deb` for Ubuntu 24.04 and newer (`cpack -G DEB`, dependencies from `dpkg-shlibdeps` plus the QML modules), an AppImage (`packaging/appimage/build-appimage.sh`, linuxdeploy with the Qt plugin, built on Ubuntu 22.04 with Qt 6.8.3), and a Flatpak (`packaging/flatpak/dev.nuchat.NUchat.yml`, KDE 6.10 runtime, with Lua and QtKeychain built in). The Linux CI builds all three as artifacts and the Release workflow attaches them to the release next to the zips (the Flatpak only when it builds).
+- Linux packages: a `.deb` for Ubuntu 24.04 and newer (`cpack -G DEB`, dependencies from `dpkg-shlibdeps` plus the QML modules), an AppImage (`packaging/appimage/build-appimage.sh`, linuxdeploy with the Qt plugin, built on Ubuntu 22.04 with Qt 6.8.3; without Python scripting, since the embedded interpreter needs the build machine's Python standard library), and a Flatpak (`packaging/flatpak/dev.nuchat.NUchat.yml`, KDE 6.10 runtime, with Lua and QtKeychain built in). The Linux CI builds all three as artifacts and the Release workflow attaches them to the release next to the zips (the Flatpak only when it builds).
 - AppStream metadata (`dev.nuchat.NUchat.metainfo.xml`), a `nuchat(1)` man page, and Debian copyright and changelog files are installed on Linux.
 
 ### Changed

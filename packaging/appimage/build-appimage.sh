@@ -7,6 +7,11 @@
 # QML modules NUchat imports, curl. The linuxdeploy tools are downloaded to
 # $NUCHAT_APPIMAGE_TOOLS (default ~/.cache/nuchat-appimage-tools). They run
 # with --appimage-extract-and-run, so FUSE is not needed.
+#
+# Python scripting is left out: the embedded interpreter needs the standard
+# library of the exact Python version it was built against, which other
+# systems do not have, and a missing standard library stops NUchat at start.
+# Lua and JavaScript scripts still work.
 set -euo pipefail
 
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -32,6 +37,7 @@ fetch "linuxdeploy-plugin-qt-$arch.AppImage" \
     "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-$arch.AppImage"
 
 cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
     ${NUCHAT_APPIMAGE_CMAKE_ARGS:-}
 cmake --build "$build" --parallel "$jobs"
 

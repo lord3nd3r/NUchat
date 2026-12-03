@@ -159,7 +159,8 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/qtkeychain"
           cmake --build "$RUNNER_TEMP/qtkeychain-build" --parallel $(nproc)
           cmake --install "$RUNNER_TEMP/qtkeychain-build"
-          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qtkeychain;$CMAKE_PREFIX_PATH" >> "$GITHUB_ENV"
+          # The environment variable is a ":" list on Unix.
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qtkeychain:$CMAKE_PREFIX_PATH" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/qtkeychain/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
 
       - name: Build AppImage

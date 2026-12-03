@@ -61,9 +61,15 @@ jobs:
           name: nuchat-linux
           path: build/src/nuchat
 
-  # Debian/Ubuntu package for Ubuntu 24.04 LTS and newer (distro Qt).
+  # Debian packages built against each Ubuntu LTS's own Qt and Python. A
+  # .deb depends on the libpython of the release it was built on, so one
+  # package per release.
   deb:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['24.04', '26.04']
+    runs-on: ubuntu-${{ matrix.ubuntu }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -88,7 +94,11 @@ jobs:
           set -euo pipefail
           (cd build && cpack -G DEB)
           mkdir -p dist
-          mv build/nuchat-*.deb dist/
+          for f in build/nuchat-*.deb; do
+            base="$(basename "$f")"
+            # nuchat-1.2.3-amd64.deb -> nuchat-1.2.3-ubuntu24.04-amd64.deb
+            mv "$f" "dist/${base%-*}-ubuntu${{ matrix.ubuntu }}-${base##*-}"
+          done
           dpkg-deb -I dist/nuchat-*.deb
           lintian --no-tag-display-limit dist/nuchat-*.deb || true
 
@@ -104,7 +114,7 @@ jobs:
       - name: Upload .deb
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: nuchat-deb
+          name: nuchat-deb-ubuntu-${{ matrix.ubuntu }}
           path: dist/nuchat-*.deb
           if-no-files-found: error
 

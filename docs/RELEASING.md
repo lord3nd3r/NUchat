@@ -13,7 +13,7 @@ GitHub Release assets are built by [`.github/workflows/release.yml`](../.github/
 
 | Linux package | Linux workflow job | Notes |
 |---------------|--------------------|-------|
-| `nuchat-<version>-amd64.deb` | `deb` (`ubuntu-24.04`) | `cpack -G DEB`; installed with apt and started headless in CI |
+| `nuchat-<version>-ubuntu24.04-amd64.deb`, `nuchat-<version>-ubuntu26.04-amd64.deb` | `deb` (matrix: `ubuntu-24.04`, `ubuntu-26.04`) | `cpack -G DEB`, renamed with the release; installed with apt and started headless in CI. One per release because each depends on that release's `libpython3.x`. |
 | `NUchat-<version>-x86_64.AppImage` | `appimage` (`ubuntu-22.04`, Qt 6.8.3) | `packaging/appimage/build-appimage.sh`; started headless in CI |
 | `NUchat-<version>-x86_64.flatpak` | `flatpak` (`ubuntu-latest`) | Optional: the job is `continue-on-error`, and the release skips the bundle when it fails |
 

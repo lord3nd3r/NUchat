@@ -128,15 +128,15 @@ jobs:
           set -euo pipefail
           mkdir -p packages
           shopt -s nullglob
-          debs=(artifacts/nuchat-deb/nuchat-*.deb)
+          debs=(artifacts/nuchat-deb-*/nuchat-*.deb)
           appimages=(artifacts/nuchat-appimage/NUchat-*-x86_64.AppImage)
           flatpaks=(artifacts/nuchat-flatpak/NUchat-*-x86_64.flatpak)
-          if [ "${#debs[@]}" -ne 1 ] || [ "${#appimages[@]}" -ne 1 ]; then
-            echo "expected one .deb and one AppImage" >&2
+          if [ "${#debs[@]}" -lt 1 ] || [ "${#appimages[@]}" -ne 1 ]; then
+            echo "expected at least one .deb and one AppImage" >&2
             find artifacts -print >&2 || true
             exit 1
           fi
-          cp "${debs[0]}" "${appimages[0]}" packages/
+          cp "${debs[@]}" "${appimages[0]}" packages/
           chmod 755 packages/*.AppImage
           if [ "${#flatpaks[@]}" -eq 1 ]; then
             cp "${flatpaks[0]}" packages/

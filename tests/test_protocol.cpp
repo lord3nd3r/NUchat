@@ -415,6 +415,8 @@ private slots:
     QCOMPARE(IrcCodec::encode(QString::fromUtf8("caf\u00e9"), "UTF-8"), QByteArray("caf\xc3\xa9"));
     QCOMPARE(IrcCodec::encode(QString::fromUtf8("caf\u00e9"), "ISO-8859-1"), QByteArray("caf\xe9"));
     QCOMPARE(IrcCodec::encode(QString::fromUtf8("\u20ac5"), "windows-1252"), QByteArray("\x80" "5"));
+    QCOMPARE(IrcCodec::encode(QString::fromUtf8("\u20ac"), "ISO-8859-15"), QByteArray("\xa4"));
+    QCOMPARE(IrcCodec::canonicalName("latin9"), QString("ISO-8859-15"));
     QCOMPARE(IrcCodec::canonicalName("utf8"), QString("UTF-8"));
     QCOMPARE(IrcCodec::canonicalName(""), QString("UTF-8"));
     QCOMPARE(IrcCodec::canonicalName("latin1"), QString("ISO-8859-1"));

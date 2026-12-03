@@ -12,18 +12,32 @@ IdentServer::~IdentServer() { stop(); }
 QString IdentServer::start(quint16 port) {
   stop();
   m_server = new QTcpServer(this);
-  // The IRC server connects back to us, so listen on every interface.
-  if (!m_server->listen(QHostAddress::Any, port)) {
+  // Bind IPv4 first. QHostAddress::Any is the IPv6 dual-stack address, and
+  // on Windows that socket is often IPv6-only, so an IPv4 ident query from
+  // the IRC server would never be answered.
+  if (!m_server->listen(QHostAddress::AnyIPv4, port)) {
     const QString err = m_server->errorString();
     delete m_server;
     m_server = nullptr;
     return err;
   }
   connect(m_server, &QTcpServer::newConnection, this, &IdentServer::onNewConnection);
+  m_v6 = new QTcpServer(this);
+  if (m_v6->listen(QHostAddress::AnyIPv6, m_server->serverPort())) {
+    connect(m_v6, &QTcpServer::newConnection, this, &IdentServer::onNewConnection);
+  } else {
+    delete m_v6;
+    m_v6 = nullptr;
+  }
   return QString();
 }
 
 void IdentServer::stop() {
+  if (m_v6) {
+    m_v6->close();
+    delete m_v6;
+    m_v6 = nullptr;
+  }
   if (m_server) {
     m_server->close();
     delete m_server;
@@ -54,8 +68,12 @@ QString IdentServer::answer(const QString &query, const QHostAddress &peer) cons
 }
 
 void IdentServer::onNewConnection() {
-  while (m_server && m_server->hasPendingConnections()) {
-    QTcpSocket *sock = m_server->nextPendingConnection();
+  acceptFrom(qobject_cast<QTcpServer *>(sender()));
+}
+
+void IdentServer::acceptFrom(QTcpServer *server) {
+  while (server && server->hasPendingConnections()) {
+    QTcpSocket *sock = server->nextPendingConnection();
     if (m_clients >= kMaxClients) {
       sock->abort();
       sock->deleteLater();

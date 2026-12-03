@@ -58,6 +58,63 @@ bool isLatin1(const QString &name) {
          n == QLatin1String("iso8859-1") || n == QLatin1String("latin-1");
 }
 
+// ISO-8859-15 (Latin-9) differs from Latin-1 in eight slots, including the
+// euro sign at 0xA4. Built in so a Qt build without ICU cannot silently
+// treat the name as Latin-1 (macOS CI did that).
+const char16_t kLatin9Special[8][2] = {
+    {0xA4, 0x20AC}, {0xA6, 0x0160}, {0xA8, 0x0161}, {0xB4, 0x017D},
+    {0xB8, 0x017E}, {0xBC, 0x0152}, {0xBD, 0x0153}, {0xBE, 0x0178}};
+
+bool isLatin9(const QString &name) {
+  const QString n = name.toLower().replace(QLatin1Char('_'), QLatin1Char('-'));
+  return n == QLatin1String("iso-8859-15") || n == QLatin1String("iso8859-15") ||
+         n == QLatin1String("latin9") || n == QLatin1String("latin-9");
+}
+
+QString decodeLatin9(const QByteArray &raw) {
+  QString out;
+  out.reserve(raw.size());
+  for (char c : raw) {
+    const auto b = static_cast<unsigned char>(c);
+    char16_t u = b;
+    for (auto slot : kLatin9Special)
+      if (slot[0] == b) {
+        u = slot[1];
+        break;
+      }
+    out += QChar(u);
+  }
+  return out;
+}
+
+QByteArray encodeLatin9(const QString &text) {
+  QByteArray out;
+  out.reserve(text.size());
+  for (QChar ch : text) {
+    const char16_t u = ch.unicode();
+    if (u < 0x100) {
+      bool special = false;
+      for (auto slot : kLatin9Special)
+        if (slot[0] == u) {
+          special = true;
+          break;
+        }
+      if (!special) {
+        out += static_cast<char>(u);
+        continue;
+      }
+    }
+    char b = '?';
+    for (auto slot : kLatin9Special)
+      if (slot[1] == u) {
+        b = static_cast<char>(slot[0]);
+        break;
+      }
+    out += b;
+  }
+  return out;
+}
+
 } // namespace
 
 namespace IrcCodec {
@@ -75,6 +132,8 @@ QString canonicalName(const QString &charset) {
     return QStringLiteral("windows-1252");
   if (isLatin1(c))
     return QStringLiteral("ISO-8859-1");
+  if (isLatin9(c))
+    return QStringLiteral("ISO-8859-15");
   // HexChat spellings: CP1251 -> windows-1251, SJIS -> Shift_JIS
   static const QRegularExpression cp(QStringLiteral("^cp(12[5-9][0-9])$"),
                                      QRegularExpression::CaseInsensitiveOption);
@@ -117,6 +176,8 @@ QString decode(const QByteArray &raw, const QString &charset) {
   const QString legacy = isUtf8(charset) ? QString::fromLatin1(kUtf8Fallback) : charset;
   if (isLatin1(legacy))
     return QString::fromLatin1(raw);
+  if (isLatin9(legacy))
+    return decodeLatin9(raw);
   QStringDecoder dec(legacy.toLatin1().constData(), QStringConverter::Flag::Stateless);
   if (dec.isValid())
     return dec(raw);
@@ -128,6 +189,8 @@ QByteArray encode(const QString &text, const QString &charset) {
     return text.toUtf8();
   if (isLatin1(charset))
     return text.toLatin1();
+  if (isLatin9(charset))
+    return encodeLatin9(text);
   QStringEncoder enc(charset.toLatin1().constData(), QStringConverter::Flag::Stateless);
   if (enc.isValid())
     return enc(text);

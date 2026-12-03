@@ -29,6 +29,8 @@ This is the HexChat-parity release. Ignore types (`PRIV`, `CHAN`, `NOTI`, `CTCP`
 - CAP capabilities are matched by name. Before, a capability was requested when its name appeared anywhere in the server's list.
 - The notify list was sent to the server before it said whether it supports `MONITOR`, and servers without `MONITOR` never reported anyone. It now starts at the end of the MOTD and falls back to `ISON`.
 - A script loaded from outside the scripts folder now reloads from where it came from. Script load, unload and error messages are shown in the open buffer instead of being dropped.
+- ISO-8859-15 is decoded with a built-in table, so the euro sign is correct even when Qt has no ICU codecs.
+- The ident server listens on IPv4 (and IPv6 on the same port when available), so an IPv4 query is answered on Windows too.
 
 ### Downloads
 

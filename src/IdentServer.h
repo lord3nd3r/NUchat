@@ -40,7 +40,9 @@ signals:
 
 private:
   void onNewConnection();
-  QTcpServer *m_server = nullptr;
+  QTcpServer *m_server = nullptr; // IPv4 (AnyIPv4)
+  QTcpServer *m_v6 = nullptr;
+  void acceptFrom(QTcpServer *server);
   Lookup m_lookup;
   int m_clients = 0;
 };

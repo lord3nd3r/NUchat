@@ -71,7 +71,13 @@ jobs:
           cmake --build build --config Release --parallel --verbose
 
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: |
+          ctest --test-dir build -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) {
+            Get-ChildItem -Recurse build -Include LastTest.log,*.exe.log -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Host "==== $($_.FullName) ===="; Get-Content $_.FullName }
+            exit $LASTEXITCODE
+          }
 
       - name: Package with CPack
         working-directory: build

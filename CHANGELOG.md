@@ -30,6 +30,8 @@ All notable changes to NUchat are documented in this file.
 - Scripts > Load Script accepts Lua (`.lua`) as well as Python (`.py`) and sends each to the right engine. Reload All Scripts reloads Lua too, and Open Scripts Folder works without Python built in.
 - A script loaded from outside the scripts folder now reloads from where it came from.
 - Script load, unload and error messages are shown in the open buffer instead of being dropped.
+- ISO-8859-15 (Latin-9) is decoded and encoded with a built-in table, so the euro sign and the other Latin-9 characters are correct even when Qt has no ICU codecs (they were previously shown as Latin-1).
+- The ident server listens on IPv4 (and IPv6 on the same port when available). Listening on the dual-stack any-address was IPv6-only on some Windows systems, so an IPv4 ident query got no answer.
 
 ## [1.7.6] — 2026-12-02
 

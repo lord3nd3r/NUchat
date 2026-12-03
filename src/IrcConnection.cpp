@@ -165,6 +165,10 @@ void IrcConnection::setUser(const QString &user, const QString &realname) {
 
 void IrcConnection::setPassword(const QString &pass) { m_password = pass; }
 
+quint16 IrcConnection::socketLocalPort() const { return m_socket->localPort(); }
+quint16 IrcConnection::socketPeerPort() const { return m_socket->peerPort(); }
+QHostAddress IrcConnection::socketPeerAddress() const { return m_socket->peerAddress(); }
+
 void IrcConnection::setEncoding(const QString &charset) {
   const QString name = IrcCodec::canonicalName(charset);
   m_encoding = name.isEmpty() ? QString::fromLatin1(IrcCodec::kDefault) : name;

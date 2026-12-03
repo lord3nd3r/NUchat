@@ -3,6 +3,7 @@
 #include "IrcIdentity.h"
 #include <QElapsedTimer>
 #include <QHash>
+#include <QHostAddress>
 #include <QMap>
 #include <QObject>
 #include <QRegularExpression>
@@ -33,6 +34,7 @@ class IRCConnectionManager : public QObject {
   // Bumped when a user's away state or account changes, so QML bindings
   // that call isNickAway()/nickAccount() re-evaluate.
   Q_PROPERTY(int userInfoRevision READ userInfoRevision NOTIFY userInfoChanged)
+  Q_PROPERTY(bool identdRunning READ identdRunning NOTIFY identdChanged)
 
 public:
   explicit IRCConnectionManager(QObject *parent = nullptr);
@@ -45,6 +47,16 @@ public:
   void setDccManager(DccManager *dcc) { m_dccManager = dcc; }
   int lagMs() const { return m_lagMs; }
   int userInfoRevision() const { return m_userInfoRevision; }
+
+  // ── Ident server (RFC 1413), off by default ──
+  // Applies identd/enabled and identd/port; returns an error or "".
+  Q_INVOKABLE QString applyIdentdSettings();
+  // Turns it on or off, saves the setting, returns an error or "".
+  Q_INVOKABLE QString setIdentdEnabled(bool on);
+  bool identdRunning() const;
+  // Username for a connection of ours (local port, remote port, server
+  // address), or "" when none matches.
+  QString identFor(quint16 localPort, quint16 remotePort, const QHostAddress &peer) const;
 
   // IRCv3 user state on the active server (away-notify, account-notify,
   // extended-join).
@@ -228,6 +240,7 @@ signals:
   void ignoreListChanged();
   void notifyListChanged();
   void userInfoChanged();
+  void identdChanged();
   void awayStateChanged(bool away);
   void awayLogUpdated();
   void urlGrabbed(const QString &url, const QString &nick,
@@ -372,6 +385,7 @@ private:
   QTimer m_isonTimer;
 
   int m_userInfoRevision = 0;
+  class IdentServer *m_identd = nullptr;
   QTimer m_userInfoTimer; // coalesces a burst of WHO replies into one update
 
   // ── WHO on join: learn who is already away (and accounts with WHOX) ──

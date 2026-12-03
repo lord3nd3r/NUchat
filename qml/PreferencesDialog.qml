@@ -134,6 +134,8 @@ Dialog {
         txtPerformCmds.text         = appSettings.value("adv/performCommands", "/mode %n +x")
         chkShowRawIRC.checked       = boolSetting("adv/showRawIRC", boolSetting("adv/showRaw", false))
         chkWhoOnJoin.checked        = boolSetting("irc/whoOnJoin", true)
+        chkIdentd.checked           = boolSetting("identd/enabled", false)
+        spnIdentdPort.value         = intSetting("identd/port", 113)
         chkCtcpReplies.checked      = boolSetting("adv/ctcpReplies", true)
         txtCmdChar.text             = appSettings.value("adv/cmdChar", "/")
 
@@ -1271,6 +1273,17 @@ Dialog {
                             wrapMode: Text.Wrap
                         }
                     }
+                    Text { text: "Identd server:"; color: "#ccc"; font.pixelSize: 13; font.bold: true }
+                    RowLayout {
+                        spacing: 8
+                        CheckBox { id: chkIdentd; text: "Answer ident (RFC 1413) requests for NUchat's connections on port"
+                            onToggled: { saveSetting("identd/enabled", checked); identdStatus.text = ircManager.applyIdentdSettings() }
+                            contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }
+                        SpinBox { id: spnIdentdPort; from: 1; to: 65535; value: 113; editable: true; Layout.preferredWidth: 110
+                            onValueModified: { saveSetting("identd/port", value); identdStatus.text = ircManager.applyIdentdSettings() } }
+                    }
+                    Text { id: identdStatus; text: ""; visible: text !== ""; color: "#e07070"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Text { text: "Off by default. It tells a server only the username of your connection to that server, and only when asked by that server. Port 113 needs privileges: run sudo setcap cap_net_bind_service=+ep on the nuchat binary, or choose a port above 1024 and forward 113 to it."; color: "#888"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     CheckBox { id: chkWhoOnJoin; text: "Ask the server who is away (WHO) after joining a channel"
                         onCheckedChanged: saveSetting("irc/whoOnJoin", checked)
                         contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }

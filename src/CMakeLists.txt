@@ -25,6 +25,7 @@ set(CORE_SRC
     NetSafety.cpp
     SaslScram.cpp
     IrcCodec.cpp
+    IdentServer.cpp
 )
 
 set(CORE_HEADERS
@@ -51,6 +52,7 @@ set(CORE_HEADERS
     NetSafety.h
     SaslScram.h
     IrcCodec.h
+    IdentServer.h
 )
 
 include(FindPkgConfig)

@@ -6,6 +6,7 @@
 #include "MessageModel.h"
 #include "ServerChannelModel.h"
 #include "Settings.h"
+#include "IdentServer.h"
 
 // Exposes processLine() so a test can feed raw server lines.
 class IrcConnectionTestable : public IrcConnection
@@ -1042,6 +1043,87 @@ private slots:
         QVERIFY(historyHas(mgr, "alpha", "alpha", QStringLiteral("End of WHO list for #zzz")));
         QVERIFY(!historyHas(mgr, "alpha", "alpha", QStringLiteral("End of WHO list for #a")));
         settings.remove(QStringLiteral("ui/tabsInBackground"));
+    }
+
+    void testIdentAnswerFormat()
+    {
+        IdentServer ident;
+        ident.setLookup([](quint16 l, quint16 r, const QHostAddress &) {
+            return (l == 6191 && r == 6697) ? QStringLiteral("al ice:\r\n") : QString();
+        });
+        const QHostAddress peer(QStringLiteral("127.0.0.1"));
+        QCOMPARE(ident.answer(QStringLiteral("6191 , 6697"), peer),
+                 QStringLiteral("6191 , 6697 : USERID : UNIX : alice"));
+        QCOMPARE(ident.answer(QStringLiteral(" 6191,6697 "), peer),
+                 QStringLiteral("6191 , 6697 : USERID : UNIX : alice"));
+        QCOMPARE(ident.answer(QStringLiteral("6191 , 23"), peer),
+                 QStringLiteral("6191 , 23 : ERROR : NO-USER"));
+        QCOMPARE(ident.answer(QStringLiteral("0 , 23"), peer),
+                 QStringLiteral("0 , 23 : ERROR : INVALID-PORT"));
+        QCOMPARE(ident.answer(QStringLiteral("hello"), peer),
+                 QStringLiteral("0 , 0 : ERROR : INVALID-PORT"));
+        QCOMPARE(ident.answer(QStringLiteral("99999 , 1"), peer),
+                 QStringLiteral("99999 , 1 : ERROR : INVALID-PORT"));
+    }
+
+    // The ident server answers for our own connection, and only to the
+    // server that connection goes to.
+    void testIdentAnswersForOwnConnectionOnly()
+    {
+        QTcpServer ircd;
+        QVERIFY(ircd.listen(QHostAddress::LocalHost, 0));
+        Settings settings;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        settings.remove(QStringLiteral("identd/enabled"));
+        mgr.setSettings(&settings);
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        QVERIFY(!mgr.identdRunning()); // off by default
+        auto *conn = new IrcConnectionTestable;
+        conn->setNickname(QStringLiteral("Alice"));
+        conn->setUser(QStringLiteral("aliceid"), QStringLiteral("Alice"));
+        mgr.m_connections.append(conn);
+        mgr.m_connToName.insert(conn, QStringLiteral("alpha"));
+        mgr.wireConnection(conn);
+        tree.addServer(QStringLiteral("alpha"));
+        conn->connectToServer(QStringLiteral("127.0.0.1"), ircd.serverPort(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(ircd.hasPendingConnections(), 5000);
+        QTcpSocket *peer = ircd.nextPendingConnection();
+        QVERIFY(peer);
+        const quint16 ourPort = conn->socketLocalPort();
+        QCOMPARE(peer->peerPort(), ourPort);
+
+        QCOMPARE(mgr.identFor(ourPort, ircd.serverPort(), QHostAddress(QStringLiteral("127.0.0.1"))),
+                 QStringLiteral("aliceid"));
+        QVERIFY(mgr.identFor(ourPort, ircd.serverPort(), QHostAddress(QStringLiteral("192.0.2.9"))).isEmpty());
+        QVERIFY(mgr.identFor(ourPort, 1, QHostAddress(QStringLiteral("127.0.0.1"))).isEmpty());
+
+        // Over TCP, on a free port.
+        IdentServer ident;
+        ident.setLookup([&mgr](quint16 l, quint16 r, const QHostAddress &a) { return mgr.identFor(l, r, a); });
+        QCOMPARE(ident.start(0), QString());
+        QVERIFY(ident.isRunning());
+        auto ask = [&](const QByteArray &q) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, ident.port());
+            if (!s.waitForConnected(3000)) return QByteArray("no connect");
+            s.write(q);
+            QByteArray got;
+            QElapsedTimer t; t.start();
+            while (!got.contains('\n') && t.elapsed() < 3000) {
+                QTest::qWait(20);
+                got += s.readAll();
+            }
+            return got;
+        };
+        QCOMPARE(ask(QByteArray::number(ourPort) + " , " + QByteArray::number(ircd.serverPort()) + "\r\n"),
+                 QByteArray::number(ourPort) + " , " + QByteArray::number(ircd.serverPort()) +
+                     " : USERID : UNIX : aliceid\r\n");
+        QVERIFY(ask("1 , 2\r\n").contains("NO-USER"));
+        ident.stop();
+        QVERIFY(!ident.isRunning());
     }
 
 private:

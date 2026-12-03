@@ -578,7 +578,18 @@ ApplicationWindow {
             Action { text: "Text Events...";          onTriggered: preferencesDialog.open() }
             Action { text: "Keyboard Shortcuts...";   onTriggered: preferencesDialog.open() }
             MenuSeparator {}
-            Action { text: "Identd Server";            onTriggered: msgModel.addMessage("system", "Identd server not yet implemented") }
+            Action {
+                text: "Identd Server"
+                checkable: true
+                checked: ircManager.identdRunning
+                onTriggered: {
+                    var err = ircManager.setIdentdEnabled(!ircManager.identdRunning)
+                    msgModel.addMessage(err !== "" ? "error" : "system",
+                        err !== "" ? err : (ircManager.identdRunning
+                            ? "Identd server on (port " + appSettings.value("identd/port", 113) + "); it answers only for NUchat's connections"
+                            : "Identd server off"))
+                }
+            }
             Action { text: "Perform List...";         onTriggered: preferencesDialog.open() }
         }
 

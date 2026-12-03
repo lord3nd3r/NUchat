@@ -70,6 +70,11 @@ public:
     void setClientCertificateFiles(const QString &certPath, const QString &keyPath);
 
     QString serverHost() const { return m_host; }
+    // For the ident server: this connection's TCP ports and ident name.
+    quint16 socketLocalPort() const;
+    quint16 socketPeerPort() const;
+    QHostAddress socketPeerAddress() const;
+    QString identUser() const { return m_username; }
     bool isConnected() const { return m_registered; }
     const IrcSupport &support() const { return m_support; }
 

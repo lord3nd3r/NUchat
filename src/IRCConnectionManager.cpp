@@ -5,6 +5,7 @@
 #include "IrcConnection.h"
 #include "IrcIdentity.h"
 #include "IrcCodec.h"
+#include "IdentServer.h"
 #include "Logger.h"
 #include "MessageModel.h"
 #include "ServerChannelModel.h"
@@ -95,6 +96,7 @@ void IRCConnectionManager::setLogger(Logger *logger) { m_logger = logger; }
 void IRCConnectionManager::setSettings(Settings *settings) {
   m_settings = settings;
   loadIgnores();
+  applyIdentdSettings();
 }
 
 void IRCConnectionManager::connectToServer(
@@ -2158,6 +2160,80 @@ bool IRCConnectionManager::ctcpRepliesEnabled() const {
 
 QStringList IRCConnectionManager::supportedEncodings() const {
   return IrcCodec::offeredCharsets();
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  Ident server
+// ═══════════════════════════════════════════════════════════════════
+
+QString IRCConnectionManager::identFor(quint16 localPort, quint16 remotePort,
+                                       const QHostAddress &peer) const {
+  for (IrcConnection *conn : m_connections) {
+    if (!conn || conn->socketLocalPort() != localPort || conn->socketPeerPort() != remotePort)
+      continue;
+    // Only the server we are connected to may ask about this connection.
+    if (!peer.isNull() && !peer.isEqual(conn->socketPeerAddress(), QHostAddress::TolerantConversion))
+      continue;
+    return conn->identUser();
+  }
+  return QString();
+}
+
+bool IRCConnectionManager::identdRunning() const { return m_identd && m_identd->isRunning(); }
+
+QString IRCConnectionManager::applyIdentdSettings() {
+  const bool want = m_settings && m_settings->getBool(QStringLiteral("identd/enabled"), false);
+  if (!want) {
+    if (m_identd) {
+      m_identd->stop();
+      emit identdChanged();
+    }
+    return QString();
+  }
+  int port = m_settings->getInt(QStringLiteral("identd/port"), 113);
+  if (port < 1 || port > 65535)
+    port = 113;
+  if (!m_identd) {
+    m_identd = new IdentServer(this);
+    m_identd->setLookup([this](quint16 l, quint16 r, const QHostAddress &peer) {
+      return identFor(l, r, peer);
+    });
+    connect(m_identd, &IdentServer::queried, this,
+            [this](const QString &q, const QString &reply, const QString &peer) {
+              qDebug() << "[identd]" << peer << q << "->" << reply;
+              const QString text = "Ident request from " + peer + ": " + reply;
+              for (IrcConnection *conn : std::as_const(m_connections))
+                if (conn && conn->socketPeerAddress().toString() == peer) {
+                  const QString srv = serverNameFor(conn);
+                  appendToChannel(srv, srv, "system", text);
+                  if (m_msgModel && isViewing(srv, srv))
+                    m_msgModel->addMessage("system", text);
+                  break;
+                }
+            });
+  }
+  if (m_identd->isRunning() && m_identd->port() == port)
+    return QString();
+  const QString err = m_identd->start(quint16(port));
+  emit identdChanged();
+  if (!err.isEmpty()) {
+    QString msg = QStringLiteral("Identd could not listen on port %1: %2").arg(port).arg(err);
+    if (port < 1024)
+      msg += QStringLiteral(". Ports below 1024 need privileges: run "
+                            "\"sudo setcap cap_net_bind_service=+ep $(which nuchat)\", or pick a "
+                            "port such as 1113 and forward 113 to it.");
+    qWarning() << "[identd]" << msg;
+    return msg;
+  }
+  return QString();
+}
+
+QString IRCConnectionManager::setIdentdEnabled(bool on) {
+  if (!m_settings)
+    return QStringLiteral("No settings");
+  m_settings->setBool(QStringLiteral("identd/enabled"), on);
+  m_settings->sync();
+  return applyIdentdSettings();
 }
 
 // ═══════════════════════════════════════════════════════════════════

@@ -710,7 +710,8 @@ private slots:
         QCOMPARE(mgr.saveActiveBuffer(QUrl::fromLocalFile(path)), QString());
         QFile f(path);
         QVERIFY(f.open(QIODevice::ReadOnly));
-        QCOMPARE(QString::fromUtf8(f.readAll()), text);
+        // Save uses QIODevice::Text, so the file has CRLF on Windows.
+        QCOMPARE(QString::fromUtf8(f.readAll()).replace("\r\n", "\n"), text);
         QCOMPARE(mgr.localPath(QUrl::fromLocalFile(path)), path);
         QCOMPARE(mgr.activeBufferFileName(), QStringLiteral("alpha-#chan.txt"));
         QVERIFY(!mgr.saveActiveBuffer(QUrl::fromLocalFile(dir.filePath("no/such/dir/x.txt"))).isEmpty());

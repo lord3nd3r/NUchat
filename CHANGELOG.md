@@ -4,6 +4,8 @@ All notable changes to NUchat are documented in this file.
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-12-02
+
 ### Added
 - Save Buffer (File menu and the tab context menu) writes the open buffer to a text file you choose: one line per message with a date and time, IRC colors and formatting stripped.
 - Preferences > Plugins lists the loaded plugins and can load a plugin file, and unload or reload the selected plugin. Preferences > Scripts lists the loaded Python, Lua and JavaScript scripts and can load, unload, reload and open them in your editor.

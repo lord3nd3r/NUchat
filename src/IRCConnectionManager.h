@@ -112,6 +112,14 @@ public:
                                 const QString &channel) const;
   Q_INVOKABLE void clearUnread(const QString &server, const QString &channel);
   // DCC CHAT: tabs are named "=nick" under the server they came from.
+  // Detached buffers: a separate window shows one buffer from its own
+  // MessageModel, fed by appendToChannel alongside the history.
+  Q_INVOKABLE QObject *detachBuffer(const QString &server, const QString &channel);
+  Q_INVOKABLE void attachBuffer(const QString &server, const QString &channel);
+  Q_INVOKABLE bool isDetached(const QString &server, const QString &channel) const;
+  // Runs text typed in a detached window as if it were typed in that tab.
+  Q_INVOKABLE void sendMessageTo(const QString &server, const QString &channel,
+                                 const QString &text);
   Q_INVOKABLE void offerDccChat(const QString &server, const QString &nick);
   Q_INVOKABLE void acceptDccChat(const QString &server, const QString &nick);
   Q_INVOKABLE void closeDccChat(const QString &server, const QString &nick);
@@ -236,6 +244,8 @@ signals:
   void currentNickChanged(const QString &nick);
   // An incoming DCC CHAT offer is waiting for accept or decline.
   void dccChatOffered(const QString &server, const QString &nick, const QString &peer);
+  // A detached buffer's tab was closed (or its server): close its window.
+  void detachedBufferClosed(const QString &server, const QString &channel);
   void channelJoined(const QString &server, const QString &channel);
   void channelAdded(const QString &server, const QString &channel);
   void channelParted(const QString &server, const QString &channel);
@@ -319,6 +329,9 @@ private:
   // Per-channel message history
   static constexpr int kMaxHistoryPerChannel = 5000;
   QMap<ChannelKey, QVector<StoredMessage>> m_history;
+  QHash<ChannelKey, MessageModel *> m_detached;
+  void releaseDetached(const QString &server, const QString &channel, bool notify);
+  void replayHistory(MessageModel *model, const QString &server, const QString &channel);
 
   // Per-channel topic and user lists
   QMap<ChannelKey, QString> m_topics;

@@ -34,6 +34,7 @@ The image is an earlier window. The current UI adds a menu bar, a topic bar (cha
 - **Clickable URLs** with inline image previews (off by default; enable under Preferences → URL Handlers). Fetches allow only http(s), block private and special-use addresses, check each redirect, and cap the on-disk cache at 100 MB
 - **DCC file transfer** — send and receive with progress, ETA, and speed. Sends listen in `dcc/portLow`–`dcc/portHigh` (default 1024–5000). Offers to loopback, unspecified, link-local, and other non-unicast addresses are rejected. Private-LAN offers stay pending for a manual accept unless `dcc/allowPrivatePeers` is set. Receives use the configured proxy, or they are refused when that proxy cannot be applied. An active send is refused while a proxy is configured, because it listens for a direct connection. DCC CHAT works too (see below)
 - **DCC CHAT** — `/DCC CHAT nick`, User > Direct Chat (DCC), or the nick menu offer a direct chat; it opens an `=nick` tab whose text goes straight to the peer, not through the IRC server. Incoming chat offers are never auto-accepted: a dialog (or `/DCC ACCEPT nick`, `/DCC CLOSE nick`) asks first. The address rules are the ones DCC SEND uses: loopback and non-unicast offers are refused, accepting connects through the configured proxy or fails closed, and offering is refused while a proxy is configured. Passive (reverse) DCC CHAT is not supported
+- **Detach/attach tabs** — Window > Detach Tab (or Detach Tab on a sidebar tab's right-click menu) opens that buffer in its own window with its own input line; lines keep arriving there, and what you type runs as if typed in that tab. Attach Tab, the window's Attach button, or closing the window puts it back. Closing the tab (or its server) closes the window. The detached window has no nick list, topic bar, tab completion or input history, and image previews are not shown in it
 - **Nick list** with multi-select (Ctrl+click, Shift+click) and mode buttons (Op, DeOp, Ban, Kick, Voice, DeVoice). Away users are greyed out on servers with `away-notify`
 - **Tab nick-completion** with cycling
 - **Input history** — Up/Down arrow keys recall previous messages
@@ -52,7 +53,7 @@ The image is an earlier window. The current UI adds a menu bar, a topic bar (cha
 - **Per-network identity** override (nick, username, real name)
 - **Channel modes on join** — displays mode string when entering a channel
 - **Dynamic title bar** — a channel tab is titled `NUchat: <channel> on <server> — <topic>`. The server tab title is `NUchat`
-- **Preferences that take effect** — logging, DCC download directory and max size, URL handling, highlights, tray unread, and tab completion. These controls stay disabled because they are not applied: text encoding, IPv6, identify-before-join, turning CAP off, the command character, HTML/JSON log format, the nick-completion popup, hanging indent, and taskbar flash
+- **Preferences that take effect** — logging, DCC download directory and max size, URL handling, highlights, tray unread, and tab completion. These controls stay disabled because they are not applied: IPv6, identify-before-join, turning CAP off, the command character, HTML/JSON log format, the nick-completion popup, hanging indent, and taskbar flash
 - **C++ plugin API**, **Python scripting**, and **Lua scripting** — a HexChat-style subset. Print hooks are stored and not called. Python `prnt` works; Lua `prnt` does not. See the scripting doc
 - **Migrate from HexChat** — first-launch wizard imports your scripts, server list, and identity
 - **ZNC bouncer** support
@@ -344,7 +345,6 @@ A separate JavaScript loader (`ScriptManager`) loads `*.js` from the in-tree `sc
 ## TODO
 
 ### Planned Features
-- **Detach/attach tabs** — Float channel tabs into separate windows
 - **AppImage / Flatpak / .deb packaging**
 
 Already in the client, and previously listed here: per-network auto-join (the Autojoin field in the Network List dialog), channel-list user counts, topics, search, and a minimum-user filter, size-based log rotation (`.log.1` through `.log.5`), and the Logging preferences for enable, directory, timestamps, private messages, and per-channel files.

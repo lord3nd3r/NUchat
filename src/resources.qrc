@@ -8,6 +8,7 @@
     <file alias="qml/NickChangeDialog.qml">../qml/NickChangeDialog.qml</file>
     <file alias="qml/ChannelListDialog.qml">../qml/ChannelListDialog.qml</file>
     <file alias="qml/DccDialog.qml">../qml/DccDialog.qml</file>
+    <file alias="qml/DetachedWindow.qml">../qml/DetachedWindow.qml</file>
     <file alias="qml/RawLogDialog.qml">../qml/RawLogDialog.qml</file>
     <file alias="qml/UrlGrabberDialog.qml">../qml/UrlGrabberDialog.qml</file>
     <file alias="qml/SearchDialog.qml">../qml/SearchDialog.qml</file>

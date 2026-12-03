@@ -79,6 +79,8 @@ ApplicationWindow {
             var c = chatBg
             var lum = c.r * 0.299 + c.g * 0.587 + c.b * 0.114
             msgModel.setDarkMode(lum < 0.5)
+            for (var k in root.detachedWindows)
+                root.detachedWindows[k].darkMode = lum < 0.5
         }
     }
 
@@ -108,6 +110,11 @@ ApplicationWindow {
             close.accepted = false
             closeConfirmDialog.open()
             return
+        }
+        // Detached windows would otherwise keep the application running.
+        for (var k in root.detachedWindows) {
+            var parts = k.split("\n")
+            attachBuffer(parts[0], parts[1], true)
         }
         close.accepted = true
     }
@@ -281,6 +288,47 @@ ApplicationWindow {
     property var selectedNicks: []       // multi-select nick list (bare nicks, no prefix)
     property int lastClickedNickIndex: -1  // for shift-click range select
     property string selectedNick: selectedNicks.length > 0 ? selectedNicks[0] : ""  // compat: first selected
+
+    // ── Detached buffer windows, keyed "server\nchannel" ──
+    property var detachedWindows: ({})
+    function detachBuffer(server, channel) {
+        if (server === "" || channel === "") {
+            msgModel.addMessage("system", "Select a tab to detach first")
+            return
+        }
+        var key = server + "\n" + channel
+        var existing = detachedWindows[key]
+        if (existing) { existing.raise(); existing.requestActivate(); return }
+        var model = ircManager.detachBuffer(server, channel)
+        if (!model) return
+        var lum = theme.chatBg.r * 0.299 + theme.chatBg.g * 0.587 + theme.chatBg.b * 0.114
+        var w = detachedWindowComponent.createObject(null, {
+            server: server, channel: channel, bufferModel: model,
+            darkMode: lum < 0.5, fontFamily: root.prefFontFamily, fontSize: root.prefFontSize })
+        if (!w) { ircManager.attachBuffer(server, channel); return }
+        w.attachRequested.connect(function(s, c) { attachBuffer(s, c, false) })
+        var m = detachedWindows; m[key] = w; detachedWindows = m
+    }
+    // closeWindow: true from a menu (closes the window), false when the
+    // window itself is closing.
+    function attachBuffer(server, channel, closeWindow) {
+        var key = server + "\n" + channel
+        var w = detachedWindows[key]
+        if (!w) {
+            if (closeWindow) msgModel.addMessage("system", "This tab is not detached")
+            return
+        }
+        var m = detachedWindows; delete m[key]; detachedWindows = m
+        ircManager.attachBuffer(server, channel)
+        w.released = true
+        if (closeWindow) w.close()
+        w.destroy(100)
+    }
+    Component { id: detachedWindowComponent; DetachedWindow {} }
+    Connections {
+        target: ircManager
+        function onDetachedBufferClosed(server, channel) { attachBuffer(server, channel, true) }
+    }
 
     // DCC CHAT with nick, or with the open query when no nick is selected.
     function offerDirectChat(nick) {
@@ -613,8 +661,8 @@ ApplicationWindow {
             Action { text: "Previous Tab";            onTriggered: { if (serverTree.currentIndex > 0) { serverTree.currentIndex--; sidebarClickAt(serverTree.currentIndex) } } }
             Action { text: "Next Tab";                onTriggered: { if (serverTree.currentIndex < channelListModel.count - 1) { serverTree.currentIndex++; sidebarClickAt(serverTree.currentIndex) } } }
             MenuSeparator {}
-            Action { text: "Detach Tab";              onTriggered: msgModel.addMessage("system", "Tab detach not yet implemented") }
-            Action { text: "Attach Tab";              onTriggered: msgModel.addMessage("system", "Tab attach not yet implemented") }
+            Action { text: "Detach Tab";              onTriggered: detachBuffer(currentServer, currentChannel !== "" ? currentChannel : currentServer) }
+            Action { text: "Attach Tab";              onTriggered: attachBuffer(currentServer, currentChannel !== "" ? currentChannel : currentServer, true) }
             MenuSeparator {}
             Action { text: "Close Tab";               onTriggered: {
                     if (currentChannel !== "" && (currentChannel.startsWith("#") || currentChannel.startsWith("&"))) {
@@ -2213,6 +2261,15 @@ ApplicationWindow {
         palette.highlightedText: theme.menuHighlightText
 
         Action { text: "Close"; onTriggered: { if (treeChannelMenu.targetChannel !== "") ircManager.closeChannel(treeChannelMenu.targetServer, treeChannelMenu.targetChannel) } }
+        Action {
+            text: root.detachedWindows[treeChannelMenu.targetServer + "\n" + treeChannelMenu.targetChannel] ? "Attach Tab" : "Detach Tab"
+            onTriggered: {
+                if (root.detachedWindows[treeChannelMenu.targetServer + "\n" + treeChannelMenu.targetChannel])
+                    attachBuffer(treeChannelMenu.targetServer, treeChannelMenu.targetChannel, true)
+                else
+                    detachBuffer(treeChannelMenu.targetServer, treeChannelMenu.targetChannel)
+            }
+        }
         MenuSeparator {}
         Action {
             text: "Clear Buffer"

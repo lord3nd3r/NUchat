@@ -1251,6 +1251,65 @@ private slots:
         QSettings().remove(QStringLiteral("dcc"));
     }
 
+    void testDetachedBufferGetsLinesAndSendsAsItsTab()
+    {
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        auto *conn = static_cast<IrcConnectionTestable *>(
+            attach(mgr, tree, QStringLiteral("alpha")));
+        tree.addChannel(QStringLiteral("alpha"), QStringLiteral("#a"));
+        tree.addChannel(QStringLiteral("alpha"), QStringLiteral("#b"));
+        mgr.appendToChannel("alpha", "#a", "chat", "<bob> before detach");
+
+        // Main window shows #b; #a is detached.
+        mgr.m_activeServer = QStringLiteral("alpha");
+        mgr.m_activeChannel = QStringLiteral("#b");
+        model.setBufferContext(QStringLiteral("alpha"), QStringLiteral("#b"));
+        auto *det = qobject_cast<MessageModel *>(mgr.detachBuffer("alpha", "#a"));
+        QVERIFY(det);
+        QCOMPARE(mgr.detachBuffer("alpha", "#a"), det); // one per buffer
+        QVERIFY(mgr.isDetached("alpha", "#A"));
+        QVERIFY(modelText(*det).contains("before detach"));
+
+        // Incoming lines reach the window, not the main view.
+        conn->feedLine(QStringLiteral(":bob!b@h PRIVMSG #a :live line"));
+        QVERIFY(modelText(*det).contains("live line"));
+        QVERIFY(!modelText(model).contains("live line"));
+
+        // Typing in the window: our line once, in the window; context restored.
+        const int before = det->rowCount();
+        mgr.sendMessageTo("alpha", "#a", "hello from window");
+        QCOMPARE(det->rowCount(), before + 1);
+        QVERIFY(modelText(*det).contains("hello from window"));
+        QVERIFY(!modelText(model).contains("hello from window"));
+        QVERIFY(historyHas(mgr, "alpha", "#a", "hello from window"));
+        QCOMPARE(mgr.m_activeChannel, QStringLiteral("#b"));
+        QCOMPARE(mgr.m_msgModel, &model);
+        // Command output goes to the window too.
+        mgr.sendMessageTo("alpha", "#a", "/echo only here");
+        QVERIFY(modelText(*det).contains("only here"));
+        QVERIFY(!modelText(model).contains("only here"));
+        // The server tab takes commands only.
+        QVERIFY(mgr.detachBuffer("alpha", "alpha"));
+        mgr.sendMessageTo("alpha", "alpha", "plain text");
+        QVERIFY(!historyHas(mgr, "alpha", "alpha", "plain text"));
+
+        // Attach releases it; closing a detached tab tells the UI.
+        mgr.attachBuffer("alpha", "#a");
+        QVERIFY(!mgr.isDetached("alpha", "#a"));
+        QVERIFY(mgr.detachBuffer("alpha", "#a"));
+        QSignalSpy gone(&mgr, &IRCConnectionManager::detachedBufferClosed);
+        mgr.closeChannel("alpha", "#a");
+        QCOMPARE(gone.count(), 1);
+        QCOMPARE(gone.at(0).at(1).toString(), QStringLiteral("#a"));
+        QVERIFY(!mgr.isDetached("alpha", "#a"));
+        mgr.closeServer("alpha");
+        QCOMPARE(gone.count(), 2); // the server tab's window
+    }
+
 private:
     QScopedPointer<QTemporaryDir> m_tempDir;
 };

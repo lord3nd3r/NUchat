@@ -297,6 +297,9 @@ void IRCConnectionManager::closeServer(const QString &serverName) {
 
   // Best-effort cleanup of any per-channel state that might be lingering
   cleanupChannelState(serverName, serverName);
+  for (const ChannelKey &k : m_detached.keys())
+    if (ircSame(k.server, serverName))
+      releaseDetached(k.server, k.channel, true);
 
   // Notify QML so the sidebar list model can refresh and selection can be cleaned up
   emit serverClosed(serverName);
@@ -1632,6 +1635,11 @@ void IRCConnectionManager::appendToChannel(const QString &server,
   auto &hist = m_history[key];
   hist.append(msg);
   trimHistory(hist);
+  // A detached window shows this buffer from its own model. While that
+  // window is sending (m_msgModel swapped to it) callers add the line
+  // themselves.
+  if (MessageModel *det = m_detached.value(key, nullptr); det && det != m_msgModel)
+    det->addMessage(type, text, msg.timestamp);
 
   // Log to file
   if (m_logger)
@@ -1778,6 +1786,7 @@ void IRCConnectionManager::ensureScrollbackLoaded(const QString &server,
 
 void IRCConnectionManager::cleanupChannelState(const QString &server,
                                                 const QString &channel) {
+  releaseDetached(server, channel, true);
   ChannelKey key{server, channel};
   m_history.remove(key);
   m_users.remove(key);
@@ -3317,4 +3326,96 @@ void IRCConnectionManager::dccChatSay(const QString &server, const QString &tab,
   const QString me = conn ? conn->nickname() : QStringLiteral("me");
   showLine(server, tab, action ? "action" : "chat",
            action ? "* " + me + " " + text : "<" + me + "> " + text);
+}
+
+// ════════════════════════════════════════════════════════
+//  Detached buffers
+// ════════════════════════════════════════════════════════
+
+void IRCConnectionManager::replayHistory(MessageModel *model, const QString &server,
+                                         const QString &channel) {
+  ensureScrollbackLoaded(server, channel);
+  const auto it = m_history.constFind(ChannelKey{server, channel});
+  // Same as switchToChannel: no highlights for log-file scrollback.
+  model->setHighlightEnabled(false);
+  model->beginBatch();
+  if (it != m_history.constEnd()) {
+    for (const auto &m : *it) {
+      model->addMessage(m.type, m.text, m.timestamp);
+      if (m.type == QLatin1String("system") &&
+          m.text.contains(QLatin1String("End of scrollback")))
+        model->setHighlightEnabled(true);
+    }
+  }
+  model->setHighlightEnabled(true);
+  model->endBatch();
+}
+
+QObject *IRCConnectionManager::detachBuffer(const QString &server, const QString &channel) {
+  if (server.isEmpty() || channel.isEmpty())
+    return nullptr;
+  const ChannelKey key{server, channel};
+  if (MessageModel *existing = m_detached.value(key, nullptr))
+    return existing;
+  auto *model = new MessageModel(this);
+  model->setBufferContext(server, channel);
+  if (auto *conn = connectionForServer(server))
+    model->setNickname(conn->nickname());
+  replayHistory(model, server, channel);
+  m_detached.insert(key, model);
+  return model;
+}
+
+void IRCConnectionManager::releaseDetached(const QString &server, const QString &channel,
+                                           bool notify) {
+  const ChannelKey key{server, channel};
+  MessageModel *model = m_detached.take(key);
+  if (!model)
+    return;
+  if (m_msgModel == model)
+    return; // sendMessageTo restores and cleans up
+  model->deleteLater();
+  if (notify)
+    emit detachedBufferClosed(server, channel);
+}
+
+void IRCConnectionManager::attachBuffer(const QString &server, const QString &channel) {
+  releaseDetached(server, channel, false);
+}
+
+bool IRCConnectionManager::isDetached(const QString &server, const QString &channel) const {
+  return m_detached.contains(ChannelKey{server, channel});
+}
+
+void IRCConnectionManager::sendMessageTo(const QString &server, const QString &channel,
+                                         const QString &text) {
+  MessageModel *det = m_detached.value(ChannelKey{server, channel}, nullptr);
+  if (!det || text.isEmpty())
+    return;
+  if (ircSame(server, channel) && !text.startsWith(QLatin1Char('/'))) {
+    det->addMessage("error", "This is the server tab: type a /command, or detach a channel or query to chat");
+    return;
+  }
+  // Run the line exactly as if this tab were the one being viewed, with
+  // local output (usage text, errors, our own lines) going to the window.
+  const QString prevServer = m_activeServer;
+  const QString prevChannel = m_activeChannel;
+  MessageModel *prevModel = m_msgModel;
+  m_activeServer = server;
+  m_activeChannel = channel;
+  m_msgModel = det;
+  const QString target = ircSame(server, channel) ? QString() : channel;
+  sendMessage(target.isEmpty() ? server : target, text);
+  const bool stillDetached = m_detached.value(ChannelKey{server, channel}, nullptr) == det;
+  m_msgModel = prevModel;
+  // A command may have switched tabs (/join, /query): leave that alone.
+  if (m_activeServer == server && m_activeChannel == channel) {
+    m_activeServer = prevServer;
+    m_activeChannel = prevChannel;
+  }
+  if (!stillDetached) {
+    // The tab was closed by the command (/close, /part on a query).
+    det->deleteLater();
+    emit detachedBufferClosed(server, channel);
+  }
 }

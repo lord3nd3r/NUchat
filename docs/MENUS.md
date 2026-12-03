@@ -99,7 +99,7 @@ Complete reference for all menu bar items, context menus, and dialogs.
 | Item | Description |
 |------|-------------|
 | Previous Tab / Next Tab | Navigate tabs |
-| Detach Tab / Attach Tab | Placeholders. Each prints that detach or attach is not yet implemented |
+| Detach Tab / Attach Tab | Detach Tab opens the current tab (channel, query, DCC chat or server) in its own window with an input line and an Attach button; the buffer keeps receiving lines there, and typed text and commands run as if typed in that tab. Attach Tab, the Attach button or closing the window returns it. Closing the tab or its server closes the window. The window has no nick list, topic bar, tab completion, input history or image previews, and pastes of more than 3 lines go through the main window |
 | Close Tab / Close All Tabs | Close tabs |
 
 ### Services
@@ -168,6 +168,16 @@ On servers with `away-notify`, away users are greyed out in the nick list. Hover
 | Ignore | Add to ignore list |
 | **ChanServ →** | Op, DeOp, HalfOp, Voice, DeVoice, Kick, Ban, Unban, Kick+Ban, Quiet |
 | **OperServ →** | Kill, AKILL, GLINE, KLINE |
+
+### Sidebar Tab Context Menu
+
+Appears when right-clicking a channel, query or DCC chat in the server tree.
+
+| Item | Description |
+|------|-------------|
+| Close | Close the tab (parts a channel; ends a DCC chat) |
+| Detach Tab / Attach Tab | Open the tab in its own window, or put it back (see Window) |
+| Clear Buffer | Clear the view if it is the tab being shown |
 
 ### Link Context Menu
 

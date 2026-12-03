@@ -163,7 +163,7 @@ The flake builds NUchat 1.8.0 with Qt 6, Lua, Python, Hunspell, and QtKeychain, 
 | Windows (`windows-2022`) | Qt 6.5.3 via aqtinstall | `ctest -C Release` |
 | macOS (`macos-15`) | Qt 6.8.3 via aqtinstall | `ctest` |
 | FreeBSD (VM on `ubuntu-latest`) | pkg Qt 6 (`qt6-base`, `qt6-declarative`) | `ctest` |
-| Linux packages (`deb`, `appimage`, `flatpak` jobs in the Linux workflow) | Distro Qt on `ubuntu-24.04`; Qt 6.8.3 via aqtinstall on `ubuntu-22.04` for the AppImage; KDE 6.10 runtime for the Flatpak | The `.deb` is installed with apt and the AppImage is started headless (`QT_QPA_PLATFORM=offscreen`). The Flatpak job may fail without failing the workflow. |
+| Linux packages (`deb`, `appimage`, `flatpak` jobs in the Linux workflow) | Distro Qt on `ubuntu-24.04` and `ubuntu-26.04` for the `.deb` files; Qt 6.8.3 via aqtinstall on `ubuntu-22.04` for the AppImage; KDE 6.10 runtime for the Flatpak | The `.deb` is installed with apt and the AppImage is started headless (`QT_QPA_PLATFORM=offscreen`). The Flatpak job may fail without failing the workflow. |
 | Release (published release or `v*` tag) | The platform jobs above | Same `ctest` runs, then uploads the four zip assets and the Linux packages |
 
 Windows stays on Qt 6.5.3 and `windows-2022` because newer MSVC standard-library headers removed an API that Qt 6.5.3 still uses. macOS stays on Qt 6.8.3 because that release's OpenGL find-module still references the AGL framework, which the Xcode 26 SDK removed.
@@ -231,12 +231,43 @@ Pre-built binaries and installers for **NUchat 1.8.0** are available on the [Git
 | macOS      | `nuchat-macos.zip`             | 54 MiB       | `nuchat-macos.dmg` — open the DMG and drag NUchat to Applications |
 | Windows    | `nuchat-windows-installer.zip` | 20 MiB       | `NUchat_1.8.0_Windows_x64.exe` (NSIS installer) |
 
+**Linux packages** (attached to the same release, not zipped). Each `.deb` depends on its Ubuntu release's own Python library, so pick the one for your release; on other distributions use the AppImage or the Flatpak:
+
+| Package | File | Approx. Size | Runs on |
+|---------|------|--------------|---------|
+| Ubuntu 24.04 LTS | `nuchat-1.8.0-ubuntu24.04-amd64.deb` | 750 KiB | Ubuntu 24.04 and derivatives based on it (such as Linux Mint 22). Qt 6, Python 3.12, Lua, Hunspell and QtKeychain come from the distribution. |
+| Ubuntu 26.04 LTS | `nuchat-1.8.0-ubuntu26.04-amd64.deb` | 810 KiB | Ubuntu 26.04 and newer releases that still ship Python 3.14. Dependencies come from the distribution. |
+| AppImage | `NUchat-1.8.0-x86_64.AppImage` | 44 MiB | Most x86_64 distributions with glibc 2.35 or newer (Ubuntu 22.04 and later). Qt 6.8.3 is bundled. Python scripting is not included; Lua and JavaScript scripts work. |
+| Flatpak | `NUchat-1.8.0-x86_64.flatpak` | 780 KiB | Any distribution with Flatpak. Pulls the KDE 6.10 runtime from Flathub on install. |
+
+Install them with:
+
+```bash
+# .deb for your Ubuntu release (apt installs the dependencies)
+sudo apt install ./nuchat-1.8.0-ubuntu24.04-amd64.deb
+
+# AppImage
+chmod +x NUchat-1.8.0-x86_64.AppImage
+./NUchat-1.8.0-x86_64.AppImage
+
+# Flatpak (single-file bundle; needs the Flathub remote for the runtime)
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user ./NUchat-1.8.0-x86_64.flatpak
+flatpak run dev.nuchat.NUchat
+```
+
+In the Flatpak, settings live under `~/.var/app/dev.nuchat.NUchat/config/NUchat/`, DCC downloads can be saved to your Downloads folder, and the identd server cannot bind port 113.
+
 **Direct download links** (or visit the [Releases page](https://github.com/lord3nd3r/NUchat/releases/tag/v1.8.0) for all assets and release notes):
 
 - Linux: https://github.com/lord3nd3r/NUchat/releases/download/v1.8.0/nuchat-linux.zip
 - FreeBSD: https://github.com/lord3nd3r/NUchat/releases/download/v1.8.0/nuchat-freebsd.zip
 - macOS: https://github.com/lord3nd3r/NUchat/releases/download/v1.8.0/nuchat-macos.zip
 - Windows: https://github.com/lord3nd3r/NUchat/releases/download/v1.8.0/nuchat-windows-installer.zip
+- Ubuntu 24.04 (.deb): https://github.com/lord3nd3r/NUchat/releases/download/v1.8.0/nuchat-1.8.0-ubuntu24.04-amd64.deb
+- Ubuntu 26.04 (.deb): https://github.com/lord3nd3r/NUchat/releases/download/v1.8.0/nuchat-1.8.0-ubuntu26.04-amd64.deb
+- AppImage: https://github.com/lord3nd3r/NUchat/releases/download/v1.8.0/NUchat-1.8.0-x86_64.AppImage
+- Flatpak: https://github.com/lord3nd3r/NUchat/releases/download/v1.8.0/NUchat-1.8.0-x86_64.flatpak
 
 Older / CI builds are still available from the GitHub Actions artifacts if needed.
 
@@ -348,9 +379,10 @@ A separate JavaScript loader (`ScriptManager`) loads `*.js` from the in-tree `sc
 ## TODO
 
 ### Planned Features
-- **AppImage / Flatpak / .deb packaging**
 
-Already in the client, and previously listed here: per-network auto-join (the Autojoin field in the Network List dialog), channel-list user counts, topics, search, and a minimum-user filter, size-based log rotation (`.log.1` through `.log.5`), and the Logging preferences for enable, directory, timestamps, private messages, and per-channel files.
+Nothing is planned right now. Ideas and requests are welcome in the [issue tracker](https://github.com/lord3nd3r/NUchat/issues).
+
+Already in the client, and previously listed here: `.deb`, AppImage and Flatpak packages (see [Downloads](#downloads)), per-network auto-join (the Autojoin field in the Network List dialog), channel-list user counts, topics, search, and a minimum-user filter, size-based log rotation (`.log.1` through `.log.5`), and the Logging preferences for enable, directory, timestamps, private messages, and per-channel files.
 
 ---
 

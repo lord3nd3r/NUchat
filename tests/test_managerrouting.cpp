@@ -2,6 +2,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include "IRCConnectionManager.h"
+#include "DccManager.h"
 #include "IrcConnection.h"
 #include "MessageModel.h"
 #include "ServerChannelModel.h"
@@ -1124,6 +1125,130 @@ private slots:
         QVERIFY(ask("1 , 2\r\n").contains("NO-USER"));
         ident.stop();
         QVERIFY(!ident.isRunning());
+    }
+
+    void testDccChatOfferNeedsAcceptAndRoutesToTab()
+    {
+        MessageModel model;
+        ServerChannelModel tree;
+        DccManager dcc;
+        IRCConnectionManager mgr;
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        mgr.setDccManager(&dcc);
+        auto *conn = static_cast<IrcConnectionTestable *>(
+            attach(mgr, tree, QStringLiteral("alpha")));
+        mgr.m_activeServer = QStringLiteral("alpha");
+        mgr.m_activeChannel = QStringLiteral("alpha");
+        QSignalSpy offered(&mgr, &IRCConnectionManager::dccChatOffered);
+
+        // 8.8.8.8:5000, public: offered, not connected.
+        conn->feedLine(QStringLiteral(":bob!b@h PRIVMSG Alice :\x01" "DCC CHAT chat 134744072 5000\x01"));
+        QCOMPARE(offered.count(), 1);
+        QVERIFY(historyHas(mgr, "alpha", "alpha", "DCC CHAT offer from bob"));
+        const QString id = dcc.chatId("alpha", "bob");
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(dcc.chat(id)->state, DccChat::Offered);
+        QVERIFY(!tree.hasChannel("alpha", "=bob"));
+
+        // Loopback offer: refused and said so.
+        conn->feedLine(QStringLiteral(":carol!c@h PRIVMSG Alice :\x01" "DCC CHAT chat 2130706433 5000\x01"));
+        QCOMPARE(offered.count(), 1);
+        QVERIFY(historyHas(mgr, "alpha", "alpha", "Ignored DCC CHAT offer from carol"));
+        QVERIFY(dcc.chatId("alpha", "carol").isEmpty());
+
+        // DCC-ignored sender: nothing at all.
+        mgr.addIgnoreTypes(QStringLiteral("dave"), QStringList() << "DCC");
+        conn->feedLine(QStringLiteral(":dave!d@h PRIVMSG Alice :\x01" "DCC CHAT chat 134744072 5001\x01"));
+        QCOMPARE(offered.count(), 1);
+        QVERIFY(dcc.chatId("alpha", "dave").isEmpty());
+
+        // Text typed in an unconnected "=bob" tab never reaches the server.
+        mgr.m_activeChannel = QStringLiteral("=bob");
+        mgr.sendMessage(QStringLiteral("=bob"), QStringLiteral("secret"));
+        QVERIFY(historyHas(mgr, "alpha", "=bob", "is not connected"));
+
+        // /DCC CLOSE declines the offer.
+        mgr.handleSlashCommand(conn, QStringLiteral("=bob"), QStringLiteral("DCC"),
+                               QStringLiteral("CLOSE bob"));
+        QVERIFY(dcc.chatId("alpha", "bob").isEmpty());
+        QVERIFY(historyHas(mgr, "alpha", "alpha", "DCC CHAT with bob ended"));
+        // Offering needs a registered connection.
+        mgr.handleSlashCommand(conn, QStringLiteral("alpha"), QStringLiteral("DCC"),
+                               QStringLiteral("CHAT bob"));
+        QVERIFY(historyHas(mgr, "alpha", "alpha", "DCC CHAT needs a connection"));
+    }
+
+    void testDccChatOfferEndToEnd()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        QSettings().remove(QStringLiteral("conn"));
+        QSettings().setValue(QStringLiteral("dcc/ipMethodIndex"), 0);
+        QSettings().setValue(QStringLiteral("dcc/portLow"), 0);
+        QSettings().setValue(QStringLiteral("dcc/portHigh"), 0);
+
+        DccManager dcc;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        mgr.setDccManager(&dcc);
+
+        auto *conn = new IrcConnectionTestable;
+        conn->setNickname(QStringLiteral("Alice"));
+        mgr.m_connections.append(conn);
+        mgr.m_connToName.insert(conn, QStringLiteral("alpha"));
+        mgr.wireConnection(conn);
+        tree.addServer(QStringLiteral("alpha"));
+        conn->connectToServer(QStringLiteral("127.0.0.1"), server.serverPort(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        QTcpSocket *ircPeer = server.nextPendingConnection();
+        QVERIFY(ircPeer);
+        conn->feedLine(QStringLiteral(":srv 001 Alice :Welcome"));
+        QVERIFY(conn->isConnected());
+        mgr.m_activeServer = QStringLiteral("alpha");
+        mgr.m_activeChannel = QStringLiteral("alpha");
+
+        QByteArray received;
+        mgr.handleSlashCommand(conn, QStringLiteral("alpha"), QStringLiteral("DCC"),
+                               QStringLiteral("CHAT bob"));
+        QTRY_VERIFY_WITH_TIMEOUT((received += ircPeer->readAll(),
+                                  received.contains("PRIVMSG bob :\x01" "DCC CHAT chat 2130706433 ")),
+                                 8000);
+        QVERIFY(tree.hasChannel(QStringLiteral("alpha"), QStringLiteral("=bob")));
+        const int at = received.indexOf("DCC CHAT chat 2130706433 ") + 25;
+        const quint16 port = received.mid(at, received.indexOf('\x01', at) - at).toUShort();
+        QVERIFY(port != 0);
+
+        QTcpSocket bob;
+        bob.connectToHost(QHostAddress::LocalHost, port);
+        QVERIFY(bob.waitForConnected(3000));
+        QTRY_VERIFY(historyHas(mgr, "alpha", "=bob", "DCC CHAT connected to bob"));
+        bob.write("hello there\n\x01" "ACTION waves\x01\n");
+        QTRY_VERIFY(historyHas(mgr, "alpha", "=bob", "<bob> hello there"));
+        QTRY_VERIFY(historyHas(mgr, "alpha", "=bob", "* bob waves"));
+
+        mgr.m_activeChannel = QStringLiteral("=bob");
+        model.setBufferContext(QStringLiteral("alpha"), QStringLiteral("=bob"));
+        mgr.sendMessage(QStringLiteral("=bob"), QStringLiteral("hi bob"));
+        mgr.sendMessage(QStringLiteral("=bob"), QStringLiteral("/me grins"));
+        QByteArray got;
+        QTRY_VERIFY((got += bob.readAll(), got.contains("\x01" "ACTION grins\x01\n")));
+        QVERIFY(got.startsWith("hi bob\n"));
+        QVERIFY(historyHas(mgr, "alpha", "=bob", "<Alice> hi bob"));
+        // Nothing went through the IRC server.
+        received += ircPeer->readAll();
+        QVERIFY(!received.contains("hi bob"));
+
+        // Closing the tab ends the chat.
+        mgr.closeChannel(QStringLiteral("alpha"), QStringLiteral("=bob"));
+        QTRY_COMPARE(bob.state(), QAbstractSocket::UnconnectedState);
+        QVERIFY(dcc.chatId("alpha", "bob").isEmpty());
+        received += ircPeer->readAll();
+        QVERIFY(!received.contains("PART"));
+        QSettings().remove(QStringLiteral("dcc"));
     }
 
 private:

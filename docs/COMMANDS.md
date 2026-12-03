@@ -159,7 +159,7 @@ These are handled inside NUchat. They are not IRC protocol commands.
 | `/ALIAS` | | `/ALIAS` lists aliases. `/ALIAS <name> <expansion>` saves one. `$*` in the expansion is replaced with the arguments; if `$*` is absent, the arguments are appended. Names are stored in uppercase. Alias expansion stops after 5 nested aliases. |
 | `/UNALIAS` | | `/UNALIAS <name>` removes a saved alias. |
 | `/NOTIFY` | | `/NOTIFY` prints the notify list with each nick's network and whether it is online. `/NOTIFY <nick>[,<nick>...] [network]` watches the nicks on the network you are viewing, on the named network, or on every network with `*`. `/NOTIFY -<nick>[,<nick>...] [network]` stops watching (`*` for an every-network entry). Uses `MONITOR` when the server advertises it, otherwise `ISON` every 60 seconds. Online and offline changes are shown in the server tab. |
-| `/DCC` | | `/DCC SEND <nick> <filepath>` offers a file to that nick. The send is refused while a proxy is configured. Other `/DCC` subcommands are not implemented. |
+| `/DCC` | | `/DCC SEND <nick> <filepath>` offers a file to that nick. The send is refused while a proxy is configured. `/DCC CHAT <nick>` offers a direct chat and opens an `=nick` tab; `/DCC ACCEPT <nick>` accepts that nick's chat offer; `/DCC CLOSE <nick>` (or `/DCC DECLINE <nick>`) declines an offer or ends a chat. In an `=nick` tab the nick can be left out, text and `/me` go to the peer, and `/close` ends the chat. Offering is refused while a proxy is configured; passive (port 0) offers are not supported. |
 
 ## Formatting Shortcuts (mIRC)
 

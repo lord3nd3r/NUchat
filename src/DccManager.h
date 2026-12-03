@@ -11,6 +11,7 @@
 #include <QHostAddress>
 
 #include "IrcConnection.h"
+#include "DccChat.h"
 
 class IrcConnection;
 
@@ -141,6 +142,22 @@ public:
   Q_INVOKABLE void clearFinished();
   Q_INVOKABLE void sendFile(const QString &nick, const QString &filePath);
 
+  // ── DCC CHAT ──
+  // Offer a chat to nick on network (listens and sends the CTCP through the
+  // current connection). Returns the chat id, or "" after emitting chatClosed
+  // with the reason.
+  Q_INVOKABLE QString offerChat(const QString &network, const QString &nick);
+  // Incoming "DCC CHAT chat <ip> <port>": kept as an offer until accepted.
+  // Returns the id, or "" when refused (reason in *error).
+  QString handleDccChat(const QString &network, const QString &nick, quint32 ip,
+                        quint16 port, QString *error = nullptr);
+  Q_INVOKABLE void acceptChat(const QString &id);
+  Q_INVOKABLE void closeChat(const QString &id);
+  Q_INVOKABLE bool sendChatLine(const QString &id, const QString &text, bool action = false);
+  // The open or offered chat with nick on network, or "".
+  Q_INVOKABLE QString chatId(const QString &network, const QString &nick) const;
+  DccChat *chat(const QString &id) const;
+
   // Called from CTCP handler when DCC SEND is received
   void handleDccSend(const QString &nick, const QString &fileName,
                      quint32 ip, quint16 port, qint64 size, int token = 0);
@@ -158,6 +175,15 @@ signals:
   void transferAdded(const QString &nick, const QString &fileName, qint64 size);
   void transferComplete(const QString &nick, const QString &fileName);
   void transferFailed(const QString &nick, const QString &fileName, const QString &error);
+  // DCC CHAT
+  void chatOffered(const QString &id, const QString &network, const QString &nick,
+                   const QString &peer);
+  void chatOpened(const QString &id, const QString &network, const QString &nick,
+                  const QString &peer);
+  void chatLine(const QString &id, const QString &network, const QString &nick,
+                const QString &text, bool action);
+  void chatClosed(const QString &id, const QString &network, const QString &nick,
+                  const QString &reason);
 
 private:
   QVector<DccTransfer *> m_transfers;
@@ -168,6 +194,12 @@ private:
   // transfers outlive it; a raw pointer dangled.
   QPointer<IrcConnection> m_connection;
   static constexpr int kMaxActiveTransfers = 32;
+  static constexpr int kMaxChats = 16;
+  QVector<DccChat *> m_chats;
+  DccChat *addChat(const QString &network, const QString &nick);
+  // The IRC socket's IPv4 to listen on, and the address to advertise.
+  bool listenAddress(QHostAddress *bind, quint32 *advertised, int *portLow,
+                     int *portHigh, QString *error) const;
 
   int activeTransferCount() const;
 

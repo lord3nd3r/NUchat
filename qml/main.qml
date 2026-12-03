@@ -282,6 +282,20 @@ ApplicationWindow {
     property int lastClickedNickIndex: -1  // for shift-click range select
     property string selectedNick: selectedNicks.length > 0 ? selectedNicks[0] : ""  // compat: first selected
 
+    // DCC CHAT with nick, or with the open query when no nick is selected.
+    function offerDirectChat(nick) {
+        var who = nick
+        if (who === "" && currentChannel !== "" && currentChannel !== currentServer
+                && !ircManager.isDccChatTab(currentChannel)
+                && "#&!+".indexOf(currentChannel.charAt(0)) < 0)
+            who = currentChannel
+        if (who === "") {
+            msgModel.addMessage("system", "Select a nick in the user list or open a query first (or type /DCC CHAT <nick>)")
+            return
+        }
+        ircManager.offerDccChat(currentServer, who)
+    }
+
     // ── Marker line ("new messages" separator) ──
     property var lastSeenIndex: ({})  // { "server\nchannel": messageCount }
     property bool userScrolledUp: false  // true when user has scrolled up from bottom
@@ -539,7 +553,7 @@ ApplicationWindow {
                     }
                 }
             }
-            Action { text: "Direct Chat (DCC)";      onTriggered: dccDialog.open() }
+            Action { text: "Direct Chat (DCC)";      onTriggered: offerDirectChat(selectedNick) }
             Action { text: "Send File (DCC)...";      onTriggered: dccDialog.open() }
             MenuSeparator {}
             Action { text: "Ignore User";             onTriggered: { if (selectedNick !== "") { ircManager.addIgnore(selectedNick); msgModel.addMessage("system", "Now ignoring: " + selectedNick) } } }
@@ -2094,6 +2108,7 @@ ApplicationWindow {
         palette.highlightedText: theme.menuHighlightText
 
         MenuItem { text: "Open Query"; onTriggered: { ircManager.openQuery(currentServer, nickContextMenu.targetNick); messageInput.forceActiveFocus() } }
+        MenuItem { text: "Direct Chat (DCC)"; onTriggered: offerDirectChat(nickContextMenu.targetNick) }
         MenuSeparator {}
         MenuItem { text: "WHOIS"; onTriggered: ircManager.sendRawCommand("WHOIS " + nickContextMenu.targetNick) }
         MenuItem { text: "CTCP Version"; onTriggered: ircManager.sendRawCommand("PRIVMSG " + nickContextMenu.targetNick + " :\x01VERSION\x01") }
@@ -2582,6 +2597,64 @@ ApplicationWindow {
                     contentItem: Text { text: parent.text; color: theme.textSecondary; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
             }
+        }
+    }
+
+    // Incoming DCC CHAT offer: never accepted without the user saying so.
+    Dialog {
+        id: dccChatOfferDialog; title: "DCC CHAT Offer"; width: 420; height: 170; modal: true; anchors.centerIn: parent
+        property string offerServer: ""
+        property string offerNick: ""
+        property string offerPeer: ""
+        property bool answered: false
+        background: Rectangle { color: theme.dialogBg; border.color: theme.dialogBorder; border.width: 1; radius: 6 }
+        onClosed: {
+            if (!answered && offerNick !== "")
+                msgModel.addMessage("system", "DCC CHAT offer from " + offerNick + " left pending: /DCC ACCEPT " + offerNick + " or /DCC CLOSE " + offerNick)
+        }
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 16; spacing: 10
+            Text {
+                Layout.fillWidth: true; wrapMode: Text.Wrap; color: theme.menuText; font.pixelSize: 12
+                text: dccChatOfferDialog.offerNick + " on " + dccChatOfferDialog.offerServer
+                      + " wants a direct chat with you from " + dccChatOfferDialog.offerPeer
+                      + ". Accepting connects straight to that address (bypassing the IRC server)."
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8; Item { Layout.fillWidth: true }
+                Button {
+                    text: "Accept"
+                    onClicked: {
+                        dccChatOfferDialog.answered = true
+                        ircManager.acceptDccChat(dccChatOfferDialog.offerServer, dccChatOfferDialog.offerNick)
+                        dccChatOfferDialog.close()
+                    }
+                    background: Rectangle { color: parent.down ? theme.buttonPressed : theme.buttonBg; radius: 3 }
+                    contentItem: Text { text: parent.text; color: theme.buttonText; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+                Button {
+                    text: "Decline"
+                    onClicked: {
+                        dccChatOfferDialog.answered = true
+                        ircManager.closeDccChat(dccChatOfferDialog.offerServer, dccChatOfferDialog.offerNick)
+                        dccChatOfferDialog.close()
+                    }
+                    background: Rectangle { color: parent.down ? theme.dialogBorder : theme.buttonDisabled; radius: 3 }
+                    contentItem: Text { text: parent.text; color: theme.textSecondary; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+            }
+        }
+    }
+    Connections {
+        target: ircManager
+        function onDccChatOffered(server, nick, peer) {
+            if (dccChatOfferDialog.opened)
+                return // the server tab has the /DCC ACCEPT hint for this one
+            dccChatOfferDialog.offerServer = server
+            dccChatOfferDialog.offerNick = nick
+            dccChatOfferDialog.offerPeer = peer
+            dccChatOfferDialog.answered = false
+            dccChatOfferDialog.open()
         }
     }
 

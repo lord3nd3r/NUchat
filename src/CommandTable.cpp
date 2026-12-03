@@ -644,8 +644,25 @@ void IRCConnectionManager::initCommandTable() {
         m_dccManager->sendFile(nick, path);
         if (m_msgModel) m_msgModel->addMessage("system", "DCC: Sending " + path + " to " + nick);
       }
+    } else if (sub == "CHAT" || sub == "ACCEPT" || sub == "CLOSE" || sub == "DECLINE") {
+      QString nick = args.section(' ', 1, 1).trimmed();
+      const QString server = serverNameFor(conn);
+      if (nick.isEmpty() && isDccChatTab(m_activeChannel))
+        nick = m_activeChannel.mid(1);
+      if (nick.isEmpty()) {
+        if (m_msgModel)
+          m_msgModel->addMessage("system", "Usage: /DCC " + sub + " <nick>");
+      } else if (sub == "CHAT") {
+        offerDccChat(server, nick);
+      } else if (sub == "ACCEPT") {
+        acceptDccChat(server, nick);
+      } else {
+        closeDccChat(server, nick);
+      }
     } else {
-      if (m_msgModel) m_msgModel->addMessage("system", "Usage: /DCC SEND <nick> <filepath>");
+      if (m_msgModel)
+        m_msgModel->addMessage("system", "Usage: /DCC SEND <nick> <filepath> | /DCC CHAT <nick> | "
+                                         "/DCC ACCEPT <nick> | /DCC CLOSE <nick>");
     }
     return true;
   };

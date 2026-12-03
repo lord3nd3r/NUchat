@@ -26,6 +26,7 @@ set(CORE_SRC
     SaslScram.cpp
     IrcCodec.cpp
     IdentServer.cpp
+    DccChat.cpp
 )
 
 set(CORE_HEADERS
@@ -53,6 +54,7 @@ set(CORE_HEADERS
     SaslScram.h
     IrcCodec.h
     IdentServer.h
+    DccChat.h
 )
 
 include(FindPkgConfig)

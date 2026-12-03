@@ -614,6 +614,32 @@ void DccManager::sendFile(const QString &nick, const QString &filePath) {
   endInsertRows();
   emit countChanged();
 
+  QHostAddress bindAddr;
+  int portLow = 0, portHigh = 0;
+  quint32 advertisedIp = 0;
+  QString advError;
+  if (!listenAddress(&bindAddr, &advertisedIp, &portLow, &portHigh, &advError)) {
+    t->state = DccTransfer::Failed;
+    t->errorString = advError;
+    emit transferFailed(nick, t->fileName, advError);
+    return;
+  }
+  t->startSend(filePath, 0, bindAddr, portLow, portHigh);
+
+  // Send DCC SEND CTCP to the remote user. Skip when listen failed.
+  if (m_connection && t->state != DccTransfer::Failed && t->peerPort > 0) {
+    QString offerName = t->fileName.contains(' ')
+        ? "\"" + t->fileName + "\"" : t->fileName;
+    QString ctcp = "DCC SEND " + offerName + " " +
+                   QString::number(advertisedIp) + " " +
+                   QString::number(t->peerPort) + " " +
+                   QString::number(t->fileSize);
+    m_connection->sendCtcp(nick, ctcp);
+  }
+}
+
+bool DccManager::listenAddress(QHostAddress *bind, quint32 *advertised, int *portLow,
+                               int *portHigh, QString *error) const {
   // Bind to the IRC socket's own IPv4 address. Listening on Any, or
   // advertising 0 for an IPv6 local address, would expose every interface
   // or tell the peer to connect to 0.0.0.0. A manual IP changes only the
@@ -637,25 +663,130 @@ void DccManager::sendFile(const QString &nick, const QString &filePath) {
   QSettings dccPrefs;
   const int method = dccPrefs.value(QStringLiteral("dcc/ipMethodIndex"), 0).toInt();
   const QString manual = dccPrefs.value(QStringLiteral("dcc/manualIp")).toString();
-  const int portLow = dccPrefs.value(QStringLiteral("dcc/portLow"), 1024).toInt();
-  const int portHigh = dccPrefs.value(QStringLiteral("dcc/portHigh"), 5000).toInt();
-  const DccAdvertisement advertised = dccAdvertisedAddress(method, myIp, manual);
-  if (!advertised.ok) {
-    t->state = DccTransfer::Failed;
-    t->errorString = advertised.error;
-    emit transferFailed(nick, t->fileName, advertised.error);
-    return;
+  *portLow = dccPrefs.value(QStringLiteral("dcc/portLow"), 1024).toInt();
+  *portHigh = dccPrefs.value(QStringLiteral("dcc/portHigh"), 5000).toInt();
+  const DccAdvertisement adv = dccAdvertisedAddress(method, myIp, manual);
+  if (!adv.ok) {
+    *error = adv.error;
+    return false;
   }
-  t->startSend(filePath, 0, bindAddr, portLow, portHigh);
+  *bind = bindAddr;
+  *advertised = adv.ipv4;
+  return true;
+}
 
-  // Send DCC SEND CTCP to the remote user. Skip when listen failed.
-  if (m_connection && t->state != DccTransfer::Failed && t->peerPort > 0) {
-    QString offerName = t->fileName.contains(' ')
-        ? "\"" + t->fileName + "\"" : t->fileName;
-    QString ctcp = "DCC SEND " + offerName + " " +
-                   QString::number(advertised.ipv4) + " " +
-                   QString::number(t->peerPort) + " " +
-                   QString::number(t->fileSize);
-    m_connection->sendCtcp(nick, ctcp);
+// ════════════════════════════════════════════════════════
+//  DCC CHAT
+// ════════════════════════════════════════════════════════
+
+DccChat *DccManager::chat(const QString &id) const {
+  for (DccChat *c : m_chats)
+    if (c->id == id)
+      return c;
+  return nullptr;
+}
+
+QString DccManager::chatId(const QString &network, const QString &nick) const {
+  for (DccChat *c : m_chats)
+    if (c->nick.compare(nick, Qt::CaseInsensitive) == 0 &&
+        c->network.compare(network, Qt::CaseInsensitive) == 0 &&
+        c->state != DccChat::Closed && c->state != DccChat::Failed)
+      return c->id;
+  return QString();
+}
+
+DccChat *DccManager::addChat(const QString &network, const QString &nick) {
+  // Forget finished sessions first.
+  for (int i = m_chats.size() - 1; i >= 0; --i)
+    if (m_chats[i]->state == DccChat::Closed || m_chats[i]->state == DccChat::Failed)
+      m_chats.takeAt(i)->deleteLater();
+  if (m_chats.size() >= kMaxChats)
+    return nullptr;
+  auto *c = new DccChat(this);
+  c->network = network;
+  c->nick = nick;
+  m_chats.append(c);
+  connect(c, &DccChat::lineReceived, this, [this, c](const QString &text, bool action) {
+    emit chatLine(c->id, c->network, c->nick, text, action);
+  });
+  connect(c, &DccChat::stateChanged, this, [this, c]() {
+    if (c->state == DccChat::Connected)
+      emit chatOpened(c->id, c->network, c->nick, c->peerString());
+    else if (c->state == DccChat::Closed || c->state == DccChat::Failed)
+      emit chatClosed(c->id, c->network, c->nick, c->errorString);
+  });
+  return c;
+}
+
+QString DccManager::offerChat(const QString &network, const QString &nick) {
+  if (!chatId(network, nick).isEmpty()) {
+    emit chatClosed(QString(), network, nick, QStringLiteral("A DCC chat with this nick is already open or offered"));
+    return QString();
   }
+  if (!m_connection) {
+    emit chatClosed(QString(), network, nick, QStringLiteral("Not connected"));
+    return QString();
+  }
+  QHostAddress bindAddr;
+  quint32 advertisedIp = 0;
+  int portLow = 0, portHigh = 0;
+  QString err;
+  if (!listenAddress(&bindAddr, &advertisedIp, &portLow, &portHigh, &err)) {
+    emit chatClosed(QString(), network, nick, err);
+    return QString();
+  }
+  DccChat *c = addChat(network, nick);
+  if (!c) {
+    emit chatClosed(QString(), network, nick, QStringLiteral("Too many DCC chats open"));
+    return QString();
+  }
+  if (!c->startListen(bindAddr, portLow, portHigh))
+    return QString(); // chatClosed was emitted with the reason
+  m_connection->sendCtcp(nick, QStringLiteral("DCC CHAT chat %1 %2")
+                                   .arg(advertisedIp)
+                                   .arg(c->peerPort));
+  return c->id;
+}
+
+QString DccManager::handleDccChat(const QString &network, const QString &nick, quint32 ip,
+                                  quint16 port, QString *error) {
+  auto refuse = [error](const QString &why) {
+    if (error) *error = why;
+    return QString();
+  };
+  if (port == 0)
+    return refuse(QStringLiteral("Passive (reverse) DCC CHAT is not supported"));
+  // Same address rules as a DCC SEND offer. Private LAN addresses stay a
+  // pending offer the user can accept; there is no auto-accept for chats.
+  const QString blocked = NetSafety::dccReceiveBlockReason(ip, port, true);
+  if (!blocked.isEmpty())
+    return refuse(blocked);
+  if (!chatId(network, nick).isEmpty())
+    return refuse(QStringLiteral("A DCC chat with this nick is already open or offered"));
+  DccChat *c = addChat(network, nick);
+  if (!c)
+    return refuse(QStringLiteral("Too many DCC chats open"));
+  c->peerAddress = ip;
+  c->peerPort = port;
+  c->state = DccChat::Offered;
+  emit chatOffered(c->id, network, nick, c->peerString());
+  return c->id;
+}
+
+void DccManager::acceptChat(const QString &id) {
+  if (DccChat *c = chat(id))
+    c->accept();
+}
+
+void DccManager::closeChat(const QString &id) {
+  if (DccChat *c = chat(id))
+    c->close();
+}
+
+bool DccManager::sendChatLine(const QString &id, const QString &text, bool action) {
+  DccChat *c = chat(id);
+  if (!c || c->state != DccChat::Connected)
+    return false;
+  c->sendLine(text, action);
+  return true;
 }

@@ -44,7 +44,7 @@ public:
   void setServerChannelModel(ServerChannelModel *model);
   void setLogger(Logger *logger);
   void setSettings(Settings *settings);
-  void setDccManager(DccManager *dcc) { m_dccManager = dcc; }
+  void setDccManager(DccManager *dcc);
   int lagMs() const { return m_lagMs; }
   int userInfoRevision() const { return m_userInfoRevision; }
 
@@ -111,6 +111,13 @@ public:
   Q_INVOKABLE bool hasHighlight(const QString &server,
                                 const QString &channel) const;
   Q_INVOKABLE void clearUnread(const QString &server, const QString &channel);
+  // DCC CHAT: tabs are named "=nick" under the server they came from.
+  Q_INVOKABLE void offerDccChat(const QString &server, const QString &nick);
+  Q_INVOKABLE void acceptDccChat(const QString &server, const QString &nick);
+  Q_INVOKABLE void closeDccChat(const QString &server, const QString &nick);
+  Q_INVOKABLE static bool isDccChatTab(const QString &name) {
+    return name.size() > 1 && name.at(0) == QLatin1Char('=');
+  }
   Q_INVOKABLE bool anyUnread() const { return !m_unread.isEmpty(); }
   Q_INVOKABLE bool anyHighlight() const { return !m_highlighted.isEmpty(); }
 
@@ -227,6 +234,8 @@ public:
 signals:
   void clientAdded(IrcConnection *conn);
   void currentNickChanged(const QString &nick);
+  // An incoming DCC CHAT offer is waiting for accept or decline.
+  void dccChatOffered(const QString &server, const QString &nick, const QString &peer);
   void channelJoined(const QString &server, const QString &channel);
   void channelAdded(const QString &server, const QString &channel);
   void channelParted(const QString &server, const QString &channel);
@@ -329,6 +338,12 @@ private:
     return server.toLower() + "\n" + ircLower(channel, mapping);
   }
   bool isViewing(const QString &server, const QString &channel) const;
+  void showLine(const QString &server, const QString &channel, const QString &type,
+                const QString &text);
+  void ensureTab(const QString &server, const QString &channel);
+  // Send text (or an action) into a "=nick" DCC chat tab; shows it locally.
+  void dccChatSay(const QString &server, const QString &tab, const QString &text,
+                  bool action);
   bool sameIdentity(const QString &server, const QString &a,
                     const QString &b) const;
   bool isChannelName(const QString &server, const QString &name) const;

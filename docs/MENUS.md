@@ -66,7 +66,8 @@ Complete reference for all menu bar items, context menus, and dialogs.
 |------|-------------|
 | WHOIS / DNS Lookup / Ping | WHOIS sends `WHOIS`. DNS Lookup sends `USERHOST` (it is not a DNS query). Ping sends a CTCP PING |
 | Send Private Message | Open a PM tab |
-| Direct Chat (DCC) / Send File (DCC) | Both open the DCC transfers dialog. There is no DCC CHAT. `/DCC` implements `SEND` only |
+| Direct Chat (DCC) | Offers a DCC CHAT to the selected nick (or the open query) and opens an `=nick` tab. An incoming offer opens a dialog with Accept and Decline; it is never accepted on its own. See [`/DCC`](COMMANDS.md) |
+| Send File (DCC) | Opens the DCC transfers dialog |
 | Ignore / Unignore / Ignore List | Manage ignore list. Ignore and the context-menu Ignore hide everything from that nick. The Ignore List dialog lists each mask with the types it hides and adds masks with tick boxes for PRIV, CHAN, NOTI, CTCP, INVI and DCC (all ticked means ALL). See [`/IGNORE`](COMMANDS.md#ignore-types) |
 | Notify List | Opens the Notify List dialog: add a nick for one network or all networks, remove entries, and see who is online, offline, or not known yet (no connection to that network). Same list as `/NOTIFY` |
 
@@ -156,6 +157,7 @@ On servers with `away-notify`, away users are greyed out in the nick list. Hover
 | Item | Description |
 |------|-------------|
 | Open Query | Open a private message tab |
+| Direct Chat (DCC) | Offer a DCC CHAT to that nick |
 | WHOIS | Look up user info |
 | CTCP Version / Ping / Time / Finger | Send CTCP queries |
 | Op / DeOp / HalfOp / DeHalfOp | Operator mode changes |

@@ -333,6 +333,100 @@ private slots:
     QVERIFY(QFile::exists(send.filePath));
   }
 
+  void dccChatOffersNeedAcceptAndSafeAddresses() {
+    DccManager dcc;
+    QSignalSpy offered(&dcc, &DccManager::chatOffered);
+    QString err;
+    // Loopback, unspecified and passive offers are refused outright.
+    QVERIFY(dcc.handleDccChat("net", "bob", 0x7f000001, 5000, &err).isEmpty());
+    QVERIFY(!err.isEmpty());
+    err.clear();
+    QVERIFY(dcc.handleDccChat("net", "bob", 0, 5000, &err).isEmpty());
+    QVERIFY(!err.isEmpty());
+    err.clear();
+    QVERIFY(dcc.handleDccChat("net", "bob", 0x08080808, 0, &err).isEmpty());
+    QVERIFY(err.contains("Passive"));
+    QCOMPARE(offered.count(), 0);
+
+    // A private LAN offer stays pending: nothing connects until accepted.
+    err.clear();
+    const QString id = dcc.handleDccChat("net", "bob", 0x0a000005, 5000, &err);
+    QVERIFY(!id.isEmpty());
+    QVERIFY(err.isEmpty());
+    QCOMPARE(offered.count(), 1);
+    QCOMPARE(dcc.chat(id)->state, DccChat::Offered);
+    QCOMPARE(dcc.chatId("NET", "BOB"), id);
+    QTest::qWait(50);
+    QCOMPARE(dcc.chat(id)->state, DccChat::Offered);
+    // One offer per nick and network.
+    QVERIFY(dcc.handleDccChat("net", "bob", 0x0a000006, 5001, &err).isEmpty());
+    QVERIFY(!dcc.sendChatLine(id, "hi"));
+    QSignalSpy closed(&dcc, &DccManager::chatClosed);
+    dcc.closeChat(id);
+    QCOMPARE(closed.count(), 1);
+    QVERIFY(dcc.chatId("net", "bob").isEmpty());
+  }
+
+  void dccChatListenRefusedWithProxy() {
+    QSettings s;
+    s.setValue("conn/proxyTypeIndex", 1);
+    s.setValue("conn/proxyHost", "proxy.example");
+    s.setValue("conn/proxyPort", 1080);
+    s.sync();
+    DccChat chat;
+    QVERIFY(!chat.startListen(QHostAddress::LocalHost, 0, 0));
+    QCOMPARE(chat.state, DccChat::Failed);
+    QVERIFY(chat.errorString.contains("proxy", Qt::CaseInsensitive));
+    // Not on all interfaces either.
+    s.remove("conn");
+    s.sync();
+    DccChat any;
+    QVERIFY(!any.startListen(QHostAddress::AnyIPv4, 0, 0));
+    QCOMPARE(any.state, DccChat::Failed);
+  }
+
+  void dccChatLineProtocol() {
+    DccChat a, b;
+    QVERIFY(a.startListen(QHostAddress::LocalHost, 0, 0));
+    QCOMPARE(a.state, DccChat::Listening);
+    QVERIFY(a.peerPort != 0);
+    // The accept path refuses loopback, so connect directly (test only).
+    b.startConnect(QHostAddress::LocalHost, a.peerPort);
+    QTRY_COMPARE(a.state, DccChat::Connected);
+    QTRY_COMPARE(b.state, DccChat::Connected);
+
+    QSignalSpy gotA(&a, &DccChat::lineReceived);
+    QSignalSpy gotB(&b, &DccChat::lineReceived);
+    b.sendLine(QString::fromUtf8("h\xc3\xa9llo"));
+    b.sendLine("waves", true);
+    b.sendLine("two\r\nlines");
+    QTRY_COMPARE(gotA.count(), 3);
+    QCOMPARE(gotA.at(0).at(0).toString(), QString::fromUtf8("h\xc3\xa9llo"));
+    QCOMPARE(gotA.at(0).at(1).toBool(), false);
+    QCOMPARE(gotA.at(1).at(0).toString(), QStringLiteral("waves"));
+    QCOMPARE(gotA.at(1).at(1).toBool(), true);
+    QCOMPARE(gotA.at(2).at(0).toString(), QStringLiteral("twolines"));
+
+    // Legacy-charset bytes still decode; long lines are cut.
+    a.m_socket->write(QByteArray("caf\xe9\r\n") + QByteArray(DccChat::kMaxLine + 100, 'x') + "\n");
+    QTRY_COMPARE(gotB.count(), 2);
+    QCOMPARE(gotB.at(0).at(0).toString(), QString::fromUtf8("caf\xc3\xa9"));
+    QCOMPARE(gotB.at(1).at(0).toString().size(), DccChat::kMaxLine);
+
+    a.close();
+    QTRY_COMPARE(b.state, DccChat::Closed);
+  }
+
+  void dccChatDropsPeerWithoutNewline() {
+    DccChat a, b;
+    QVERIFY(a.startListen(QHostAddress::LocalHost, 0, 0));
+    b.startConnect(QHostAddress::LocalHost, a.peerPort);
+    QTRY_COMPARE(a.state, DccChat::Connected);
+    QTRY_COMPARE(b.state, DccChat::Connected);
+    b.m_socket->write(QByteArray(DccChat::kMaxBuffer + 10, 'y'));
+    QTRY_COMPARE(a.state, DccChat::Failed);
+  }
+
 private:
   QScopedPointer<QTemporaryDir> m_settingsDir;
 };

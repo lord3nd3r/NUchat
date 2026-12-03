@@ -235,6 +235,10 @@ void IRCConnectionManager::joinChannel(const QString &channel,
 
 void IRCConnectionManager::partChannel(const QString &channel,
                                        const QString &reason) {
+  if (isDccChatTab(channel)) {
+    closeDccChat(m_activeServer, channel.mid(1));
+    return;
+  }
   if (auto *conn = activeConnection()) {
     conn->partChannel(channel, reason);
   }
@@ -242,7 +246,13 @@ void IRCConnectionManager::partChannel(const QString &channel,
 
 void IRCConnectionManager::closeChannel(const QString &serverName,
                                         const QString &channelName) {
-  if (isChannelName(serverName, channelName)) {
+  if (isDccChatTab(channelName)) {
+    if (m_dccManager) {
+      const QString id = m_dccManager->chatId(serverName, channelName.mid(1));
+      if (!id.isEmpty())
+        m_dccManager->closeChat(id);
+    }
+  } else if (isChannelName(serverName, channelName)) {
     if (auto *conn = connectionForServer(serverName)) {
       conn->partChannel(channelName);
     }
@@ -294,6 +304,25 @@ void IRCConnectionManager::closeServer(const QString &serverName) {
 
 void IRCConnectionManager::sendMessage(const QString &target,
                                        const QString &message) {
+  if (isDccChatTab(target)) {
+    // A DCC chat does not go through the IRC server. Plain text, /me and
+    // /say go to the peer; /close and /part end the chat; anything else
+    // runs as a normal command on the network.
+    const OutboundLine ob = classifyOutbound(message);
+    if (ob.kind != OutboundKind::Command) {
+      dccChatSay(m_activeServer, target, ob.literal, false);
+      return;
+    }
+    if (ob.command == "ME" || ob.command == "SAY") {
+      dccChatSay(m_activeServer, target, ob.args, ob.command == "ME");
+      return;
+    }
+    if ((ob.command == "CLOSE" || ob.command == "PART" || ob.command == "LEAVE") &&
+        ob.args.trimmed().isEmpty()) {
+      closeDccChat(m_activeServer, target.mid(1));
+      return;
+    }
+  }
   auto *conn = activeConnection();
   if (!conn)
     return;
@@ -1154,6 +1183,25 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
               if (m_msgModel && isViewing(srv, channel)) {
                 m_msgModel->addMessage("action", text);
               }
+            } else if (command == "DCC" && m_dccManager &&
+                       args.trimmed().startsWith("CHAT ", Qt::CaseInsensitive)) {
+              // DCC CHAT chat <ip> <port>: never auto-accepted.
+              const QStringList parts = args.trimmed().split(' ', Qt::SkipEmptyParts);
+              QString why;
+              if (parts.size() >= 4) {
+                bool okIp = false, okPort = false;
+                const quint32 ip = parts[2].toUInt(&okIp);
+                const uint port = parts[3].toUInt(&okPort);
+                if (!okIp || !okPort || port > 65535)
+                  why = QStringLiteral("malformed offer");
+                else
+                  m_dccManager->handleDccChat(srv, nick, ip, quint16(port), &why);
+              } else {
+                why = QStringLiteral("malformed offer");
+              }
+              if (!why.isEmpty())
+                showLine(srv, srv, "error",
+                         "Ignored DCC CHAT offer from " + nick + ": " + why);
             } else if (command == "DCC" && m_dccManager) {
               // ── DCC SEND parsing ──
               // Format: DCC SEND <filename> <ip> <port> <filesize> [token]
@@ -3126,4 +3174,147 @@ QString IRCConnectionManager::applyProxySettings(IrcConnection *conn) {
     conn->setProxy(QNetworkProxy::NoProxy);
   }
   return {};
+}
+
+// ════════════════════════════════════════════════════════
+//  DCC CHAT
+// ════════════════════════════════════════════════════════
+
+void IRCConnectionManager::showLine(const QString &server, const QString &channel,
+                                    const QString &type, const QString &text) {
+  appendToChannel(server, channel, type, text);
+  if (m_msgModel && isViewing(server, channel))
+    m_msgModel->addMessage(type, text);
+}
+
+void IRCConnectionManager::ensureTab(const QString &server, const QString &channel) {
+  if (m_treeModel && !m_treeModel->hasChannel(server, channel)) {
+    m_treeModel->addChannel(server, channel);
+    emit channelAdded(server, channel);
+  }
+}
+
+void IRCConnectionManager::setDccManager(DccManager *dcc) {
+  if (m_dccManager)
+    disconnect(m_dccManager, nullptr, this, nullptr);
+  m_dccManager = dcc;
+  if (!dcc)
+    return;
+  connect(dcc, &DccManager::chatOffered, this,
+          [this](const QString &, const QString &server, const QString &nick,
+                 const QString &peer) {
+            showLine(server, server, "system",
+                     "DCC CHAT offer from " + nick + " (" + peer + "). Type /DCC ACCEPT " +
+                         nick + " to open it or /DCC CLOSE " + nick + " to decline.");
+            emit dccChatOffered(server, nick, peer);
+          });
+  connect(dcc, &DccManager::chatOpened, this,
+          [this](const QString &, const QString &server, const QString &nick,
+                 const QString &peer) {
+            const QString tab = "=" + nick;
+            ensureTab(server, tab);
+            showLine(server, tab, "system", "DCC CHAT connected to " + nick + " (" + peer + ")");
+          });
+  connect(dcc, &DccManager::chatLine, this,
+          [this](const QString &, const QString &server, const QString &nick,
+                 const QString &text, bool action) {
+            const QString tab = "=" + nick;
+            ensureTab(server, tab);
+            showLine(server, tab, action ? "action" : "chat",
+                     action ? "* " + nick + " " + text : "<" + nick + "> " + text);
+          });
+  connect(dcc, &DccManager::chatClosed, this,
+          [this](const QString &id, const QString &server, const QString &nick,
+                 const QString &reason) {
+            const QString tab = "=" + nick;
+            const bool hasTab = m_treeModel && m_treeModel->hasChannel(server, tab);
+            const QString where = hasTab ? tab : server;
+            if (id.isEmpty())
+              showLine(server, where, "error", "DCC CHAT with " + nick + " failed: " + reason);
+            else
+              showLine(server, where, "system", "DCC CHAT with " + nick + " ended: " + reason);
+          });
+}
+
+void IRCConnectionManager::offerDccChat(const QString &server, const QString &nick) {
+  QString who = nick.trimmed();
+  if (who.startsWith('='))
+    who = who.mid(1);
+  IrcConnection *conn = connectionForServer(server);
+  if (!m_dccManager || who.isEmpty())
+    return;
+  if (!conn || !conn->isConnected()) {
+    showLine(server, server, "error", "DCC CHAT needs a connection to " + server);
+    return;
+  }
+  if (conn->support().isChannel(who)) {
+    showLine(server, server, "error", "DCC CHAT is with a nick, not a channel");
+    return;
+  }
+  // An offer already waiting from this nick: accepting it is the answer.
+  const QString existing = m_dccManager->chatId(server, who);
+  if (DccChat *c = existing.isEmpty() ? nullptr : m_dccManager->chat(existing)) {
+    if (!c->outgoing && c->state == DccChat::Offered) {
+      acceptDccChat(server, who);
+      return;
+    }
+  }
+  m_dccManager->setConnection(conn);
+  const QString id = m_dccManager->offerChat(server, who);
+  if (id.isEmpty())
+    return; // chatClosed showed why
+  const QString tab = "=" + who;
+  ensureTab(server, tab);
+  DccChat *c = m_dccManager->chat(id);
+  showLine(server, tab, "system",
+           "Offered a DCC CHAT to " + who + " (listening on port " +
+               QString::number(c ? c->peerPort : 0) + "); waiting for them to connect.");
+}
+
+void IRCConnectionManager::acceptDccChat(const QString &server, const QString &nick) {
+  QString who = nick.trimmed();
+  if (who.startsWith('='))
+    who = who.mid(1);
+  if (!m_dccManager)
+    return;
+  const QString id = m_dccManager->chatId(server, who);
+  DccChat *c = id.isEmpty() ? nullptr : m_dccManager->chat(id);
+  if (!c || c->outgoing || c->state != DccChat::Offered) {
+    showLine(server, server, "error", "No DCC CHAT offer from " + who + " is waiting");
+    return;
+  }
+  const QString tab = "=" + who;
+  ensureTab(server, tab);
+  showLine(server, tab, "system", "Connecting to " + who + " (" + c->peerString() + ")...");
+  m_dccManager->acceptChat(id);
+}
+
+void IRCConnectionManager::closeDccChat(const QString &server, const QString &nick) {
+  QString who = nick.trimmed();
+  if (who.startsWith('='))
+    who = who.mid(1);
+  if (!m_dccManager)
+    return;
+  const QString id = m_dccManager->chatId(server, who);
+  if (id.isEmpty()) {
+    showLine(server, server, "error", "No DCC CHAT with " + who);
+    return;
+  }
+  m_dccManager->closeChat(id);
+}
+
+void IRCConnectionManager::dccChatSay(const QString &server, const QString &tab,
+                                      const QString &text, bool action) {
+  if (text.isEmpty())
+    return;
+  const QString nick = tab.mid(1);
+  const QString id = m_dccManager ? m_dccManager->chatId(server, nick) : QString();
+  if (id.isEmpty() || !m_dccManager->sendChatLine(id, text, action)) {
+    showLine(server, tab, "error", "DCC CHAT with " + nick + " is not connected");
+    return;
+  }
+  IrcConnection *conn = connectionForServer(server);
+  const QString me = conn ? conn->nickname() : QStringLiteral("me");
+  showLine(server, tab, action ? "action" : "chat",
+           action ? "* " + me + " " + text : "<" + me + "> " + text);
 }

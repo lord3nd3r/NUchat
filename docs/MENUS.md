@@ -151,6 +151,8 @@ Oper, Rehash, Restart, SQuit, GLINE, Kill, Wallops
 
 Appears when right-clicking a nickname in the nick list or chat area. Supports multi-select — actions apply to all selected nicks.
 
+On servers with `away-notify`, away users are greyed out in the nick list. Hovering a nick shows its services account (from `extended-join` / `account-notify`) and away message when known.
+
 | Item | Description |
 |------|-------------|
 | Open Query | Open a private message tab |

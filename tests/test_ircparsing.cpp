@@ -2,6 +2,8 @@
 // We use a thin test-helper subclass to expose the private processLine()
 // method so we can feed raw server lines without a real TCP socket.
 #include <QtTest>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include "IrcConnection.h"
 
 // Friend trick: expose processLine() for testing
@@ -248,6 +250,92 @@ private slots:
         QStringList names = spy.first()[1].toStringList();
         QCOMPARE(names.size(), 2);
         QCOMPARE(conn.foldedNameCount("#Foo"), 0);
+    }
+
+    // CAP LS: request the IRCv3 caps the server offers (values stripped),
+    // nothing it does not offer, and record what it ACKs.
+    void testCapRequestAndAck()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        IrcConnectionTestable conn;
+        conn.setNickname("Alice");
+        conn.connectToServer("127.0.0.1", server.serverPort(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        QTcpSocket *peer = server.nextPendingConnection();
+        QVERIFY(peer);
+        QByteArray rx;
+        QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.contains("CAP LS 302")), 5000);
+
+        conn.feedLine(":srv CAP * LS * :sasl=PLAIN,EXTERNAL server-time chghost");
+        conn.feedLine(":srv CAP * LS :echo-message account-notify extended-join "
+                      "away-notify multi-prefix");
+        QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.contains("CAP REQ")), 5000);
+        const QByteArray req = rx.mid(rx.indexOf("CAP REQ"));
+        const QByteArray reqLine = req.left(req.indexOf("\r\n"));
+        for (const char *cap : {"server-time", "multi-prefix", "echo-message",
+                                "account-notify", "extended-join", "away-notify"})
+            QVERIFY2(reqLine.contains(cap), reqLine.constData());
+        QVERIFY(!reqLine.contains("chghost"));
+        QVERIFY(!reqLine.contains("sasl")); // no SASL configured
+        QVERIFY(!reqLine.contains("znc.in"));
+
+        conn.feedLine(":srv CAP Alice ACK :server-time echo-message extended-join");
+        QVERIFY(conn.capEnabled("echo-message"));
+        QVERIFY(conn.capEnabled("EXTENDED-JOIN"));
+        QVERIFY(!conn.capEnabled("away-notify"));
+        QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.contains("CAP END")), 5000);
+        conn.feedLine(":srv CAP Alice ACK :-echo-message");
+        QVERIFY(!conn.capEnabled("echo-message"));
+        conn.disconnectFromServer();
+    }
+
+    // account-notify, extended-join and away-notify state follows the nick.
+    void testAccountAndAwayTracking()
+    {
+        IrcConnectionTestable conn;
+        conn.setNickname("Alice");
+        conn.feedLine(":srv CAP Alice ACK :extended-join account-notify away-notify");
+        QSignalSpy accounts(&conn, &IrcConnection::accountChanged);
+        QSignalSpy aways(&conn, &IrcConnection::awayChanged);
+        QSignalSpy joins(&conn, &IrcConnection::joinReceived);
+
+        conn.feedLine(":bob!b@h JOIN #chan bobacct :Bob Real");
+        QCOMPARE(joins.count(), 1);
+        QCOMPARE(joins.first()[1].toString(), QString("#chan"));
+        QCOMPARE(conn.accountFor("BOB"), QString("bobacct"));
+        conn.feedLine(":carol!c@h JOIN #chan * :Carol");
+        QCOMPARE(conn.accountFor("carol"), QString());
+        QCOMPARE(accounts.count(), 1);
+
+        conn.feedLine(":carol!c@h ACCOUNT carolacct");
+        QCOMPARE(conn.accountFor("carol"), QString("carolacct"));
+        conn.feedLine(":carol!c@h ACCOUNT *");
+        QCOMPARE(conn.accountFor("carol"), QString());
+        QCOMPARE(accounts.count(), 3);
+
+        conn.feedLine(":bob!b@h AWAY :gone fishing");
+        QVERIFY(conn.isAway("bob"));
+        QCOMPARE(conn.awayMessage("bob"), QString("gone fishing"));
+        QCOMPARE(aways.count(), 1);
+        QVERIFY(aways.first()[1].toBool());
+
+        conn.feedLine(":bob!b@h NICK :robert");
+        QVERIFY(!conn.isAway("bob"));
+        QVERIFY(conn.isAway("Robert"));
+        QCOMPARE(conn.accountFor("robert"), QString("bobacct"));
+        conn.feedLine(":robert!b@h AWAY");
+        QVERIFY(!conn.isAway("robert"));
+        QCOMPARE(aways.count(), 2);
+        conn.feedLine(":robert!b@h AWAY :back later");
+        conn.feedLine(":robert!b@h QUIT :bye");
+        QVERIFY(!conn.isAway("robert"));
+        QCOMPARE(conn.accountFor("robert"), QString());
+
+        // A plain JOIN (no extended-join) does not touch the account.
+        IrcConnectionTestable plain;
+        plain.feedLine(":dave!d@h JOIN #chan");
+        QCOMPARE(plain.accountFor("dave"), QString());
     }
 };
 

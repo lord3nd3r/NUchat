@@ -1928,12 +1928,23 @@ ApplicationWindow {
                         height: 22
                         property string bareN: modelData.replace(/^[@%+~&!.]+/, '')
                         property bool isSelected: root.selectedNicks.indexOf(bareN) !== -1
+                        // away-notify / account-notify; the revision makes these re-evaluate
+                        property bool isAway: ircManager.userInfoRevision >= 0 && ircManager.isNickAway(bareN)
+                        property string account: ircManager.userInfoRevision >= 0 ? ircManager.nickAccount(bareN) : ""
+                        property string awayMsg: isAway ? ircManager.nickAwayMessage(bareN) : ""
                         color: isSelected ? theme.highlight : (nickMouse.containsMouse ? theme.hoverBg : "transparent")
+
+                        ToolTip.visible: nickMouse.containsMouse && (account !== "" || isAway)
+                        ToolTip.delay: 600
+                        ToolTip.text: (account !== "" ? "Account: " + account : "")
+                                      + (account !== "" && isAway ? "\n" : "")
+                                      + (isAway ? "Away: " + awayMsg : "")
 
                         Text {
                             anchors.left: parent.left
                             anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
+                            opacity: parent.isAway ? 0.45 : 1.0
                             text: modelData
                             color: {
                                 // Color by prefix: @ = op, + = voice, % = halfop

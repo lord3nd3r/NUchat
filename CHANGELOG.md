@@ -8,9 +8,12 @@ All notable changes to NUchat are documented in this file.
 - Save Buffer (File menu and the tab context menu) writes the open buffer to a text file you choose: one line per message with a date and time, IRC colors and formatting stripped.
 - Preferences > Plugins lists the loaded plugins and can load a plugin file, and unload or reload the selected plugin. Preferences > Scripts lists the loaded Python, Lua and JavaScript scripts and can load, unload, reload and open them in your editor.
 - The plugin and script folder fields in Preferences now work: they choose the folders NUchat loads from at the next start (empty means the default).
+- IRCv3 `echo-message`, `account-notify`, `extended-join` and `away-notify` are requested when the server offers them. With `echo-message` your messages, actions and notices are shown from the server's echo (one copy, with the server's time) instead of a local copy. Join lines add "(account: name)" when the user is logged in to services. Away users are greyed out in the nick list, and hovering a nick shows its account and away message.
 - Notify list. User > Notify List... opens a dialog to add and remove nicks and shows who is online. `/NOTIFY nick [network]` watches a nick on the network you are viewing, a named network, or every network (`*`). NUchat uses the server's `MONITOR` list when it advertises one (respecting its size limit) and polls with `ISON` every minute otherwise. "Notify: nick is online/offline on network" is shown in the server tab, and Preferences > Notifications can raise a desktop notification when someone comes online (on by default).
 
 ### Fixed
+- Our own CTCP requests, DCC offers and automatic CTCP replies relayed back by the server or by ZNC (`znc.in/self-message`) are no longer shown as if someone else sent them, and a relayed DCC offer of ours is no longer treated as an incoming one. A relayed `/msg NickServ IDENTIFY ...` has its password hidden like the local copy.
+- CAP capabilities are matched by name. Before, a capability was requested when its name appeared anywhere in the server's list.
 - The notify list was sent to the server before it said whether it supports `MONITOR`, and servers without `MONITOR` never reported anyone. It now starts at the end of the MOTD and falls back to `ISON`.
 - Scripts > Load Script accepts Lua (`.lua`) as well as Python (`.py`) and sends each to the right engine. Reload All Scripts reloads Lua too, and Open Scripts Folder works without Python built in.
 - A script loaded from outside the scripts folder now reloads from where it came from.

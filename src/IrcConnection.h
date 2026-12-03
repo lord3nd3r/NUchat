@@ -5,6 +5,7 @@
 #include <QObject>
 #include <functional>
 #include <QQueue>
+#include <QHash>
 #include <QSet>
 #include <QStringList>
 #include <QMap>
@@ -68,6 +69,17 @@ public:
     QString serverHost() const { return m_host; }
     bool isConnected() const { return m_registered; }
     const IrcSupport &support() const { return m_support; }
+
+    // IRCv3 capabilities the server acknowledged (lower case), e.g.
+    // "echo-message". Cleared on each new connection.
+    bool capEnabled(const QString &cap) const { return m_enabledCaps.contains(cap.toLower()); }
+    QStringList enabledCaps() const;
+    // Services account of a nick from extended-join / account-notify.
+    // Empty when unknown or not logged in.
+    QString accountFor(const QString &nick) const { return m_accounts.value(m_support.fold(nick)); }
+    // Away state from away-notify.
+    bool isAway(const QString &nick) const { return m_away.contains(m_support.fold(nick)); }
+    QString awayMessage(const QString &nick) const { return m_away.value(m_support.fold(nick)); }
     // Server-time of the line currently being dispatched. Invalid when the
     // line had no time tag. Cleared after the line's slots have returned.
     QDateTime serverTime() const { return m_serverTime; }
@@ -120,6 +132,10 @@ signals:
     void ctcpReceived(const QString &prefix, const QString &target, const QString &command, const QString &args);
     void inviteReceived(const QString &prefix, const QString &target, const QString &channel);
     void namesReceived(const QString &channel, const QStringList &names);
+    // account-notify / extended-join: account is empty when logged out.
+    void accountChanged(const QString &nick, const QString &account);
+    // away-notify: an empty message means back.
+    void awayChanged(const QString &nick, bool away, const QString &message);
     void errorOccurred(const QString &error);
 
     // IRCv3 message-tags: emitted when a tagged message with a server-time
@@ -193,6 +209,13 @@ private:
 
     // ── Multi-line CAP LS accumulation ──
     QString m_pendingCapLs;  // caps seen so far when server sends CAP * LS *
+    QSet<QString> m_enabledCaps;  // ACKed capabilities, lower case
+
+    // ── IRCv3 per-user state (folded nick -> value) ──
+    QHash<QString, QString> m_accounts;  // extended-join / account-notify
+    QHash<QString, QString> m_away;      // away-notify: nick -> away message
+    void setAccount(const QString &nick, const QString &account);
+    void clearUserState();
 
     CtcpReplyPolicy m_ctcpReplyPolicy;
 

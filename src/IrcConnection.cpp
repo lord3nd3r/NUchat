@@ -471,7 +471,35 @@ void IrcConnection::onSslErrors(const QList<QSslError> &errors) {
 
 // ── IRC Protocol ──
 
+QStringList IrcConnection::enabledCaps() const {
+  QStringList caps(m_enabledCaps.cbegin(), m_enabledCaps.cend());
+  caps.sort();
+  return caps;
+}
+
+void IrcConnection::setAccount(const QString &nick, const QString &account) {
+  const QString key = m_support.fold(nick);
+  const QString acct = account == QLatin1String("*") ? QString() : account;
+  if (m_accounts.value(key) == acct && (acct.isEmpty() || m_accounts.contains(key)))
+    return;
+  if (acct.isEmpty())
+    m_accounts.remove(key);
+  else
+    m_accounts.insert(key, acct);
+  emit accountChanged(nick, acct);
+}
+
+void IrcConnection::clearUserState() {
+  m_accounts.clear();
+  m_away.clear();
+}
+
 void IrcConnection::sendRegistration() {
+  // A new connection negotiates its capabilities from scratch.
+  m_enabledCaps.clear();
+  m_pendingCapLs.clear();
+  clearUserState();
+
   // Watchdog: if CAP/SASL negotiation stalls, force CAP END (see ctor)
   m_regTimeoutTimer.start();
 
@@ -587,17 +615,27 @@ void IrcConnection::processLine(const QString &line) {
         m_pendingCapLs.clear();
       }
 
-      bool serverHasSasl = capList.contains("sasl", Qt::CaseInsensitive);
+      // Cap names, without CAP 302 values ("sasl=PLAIN,EXTERNAL" -> "sasl")
+      QSet<QString> offered;
+      for (const QString &tok : capList.split(' ', Qt::SkipEmptyParts))
+        offered.insert(tok.section('=', 0, 0).toLower());
+      bool serverHasSasl = offered.contains("sasl");
       bool wantSasl = !m_saslMethod.isEmpty() && m_saslMethod != "None";
 
       // Build list of IRCv3 capabilities to request
+      static const char *const kWanted[] = {
+          "server-time",
+          "multi-prefix",         // NAMES includes all mode prefixes
+          "znc.in/self-message",  // ZNC relays lines we send from other clients
+          "echo-message",         // the server echoes what we send
+          "account-notify",       // ACCOUNT when a user logs in or out
+          "extended-join",        // JOIN carries the account and realname
+          "away-notify",          // AWAY when a user goes away or comes back
+      };
       QStringList capsToReq;
-      if (capList.contains("server-time", Qt::CaseInsensitive))
-        capsToReq << "server-time";
-      if (capList.contains("multi-prefix", Qt::CaseInsensitive))
-        capsToReq << "multi-prefix";  // NAMES includes all mode prefixes
-      if (capList.contains("znc.in/self-message", Qt::CaseInsensitive))
-        capsToReq << "znc.in/self-message";  // ZNC relays lines we send from other clients
+      for (const char *cap : kWanted)
+        if (offered.contains(QLatin1String(cap)))
+          capsToReq << QLatin1String(cap);
       if (serverHasSasl && wantSasl)
         capsToReq << "sasl";
 
@@ -611,7 +649,18 @@ void IrcConnection::processLine(const QString &line) {
       }
     } else if (sub == "ACK") {
       QString acked = params.last();
-      if (acked.contains("sasl", Qt::CaseInsensitive)) {
+      bool ackedSasl = false;
+      for (const QString &tok : acked.split(' ', Qt::SkipEmptyParts)) {
+        const QString cap = tok.section('=', 0, 0).toLower();
+        if (cap.startsWith('-')) {
+          m_enabledCaps.remove(cap.mid(1));
+        } else {
+          m_enabledCaps.insert(cap);
+          if (cap == QLatin1String("sasl"))
+            ackedSasl = true;
+        }
+      }
+      if (ackedSasl) {
         // Start SASL authentication
         if (m_saslMethod == "PLAIN") {
           sendRawImmediate("AUTHENTICATE PLAIN");
@@ -848,6 +897,9 @@ void IrcConnection::processLine(const QString &line) {
       emit inviteReceived(prefix, params[0], params[1]);
   } else if (command == "JOIN") {
     QString channel = params.isEmpty() ? "" : params[0];
+    // extended-join: JOIN <channel> <account|*> :<realname>
+    if (params.size() >= 3 && m_enabledCaps.contains("extended-join"))
+      setAccount(nickFromPrefix(prefix), params[1]);
     emit joinReceived(prefix, channel);
     // If it's us joining, init names list
     if (m_support.same(nickFromPrefix(prefix), m_nickname)) {
@@ -862,6 +914,25 @@ void IrcConnection::processLine(const QString &line) {
   } else if (command == "QUIT") {
     QString reason = params.isEmpty() ? "" : params[0];
     emit quitReceived(prefix, reason);
+    const QString key = m_support.fold(nickFromPrefix(prefix));
+    m_accounts.remove(key);
+    m_away.remove(key);
+  } else if (command == "ACCOUNT") {
+    // account-notify: ACCOUNT <account|*>
+    if (!params.isEmpty())
+      setAccount(nickFromPrefix(prefix), params[0]);
+  } else if (command == "AWAY") {
+    // away-notify: AWAY :<message> when going away, bare AWAY when back
+    const QString nick = nickFromPrefix(prefix);
+    const QString key = m_support.fold(nick);
+    const QString message = params.isEmpty() ? QString() : params[0];
+    if (message.isEmpty()) {
+      if (m_away.remove(key))
+        emit awayChanged(nick, false, QString());
+    } else if (!m_away.contains(key) || m_away.value(key) != message) {
+      m_away.insert(key, message);
+      emit awayChanged(nick, true, message);
+    }
   } else if (command == "KICK") {
     if (params.size() < 2)
       return;
@@ -875,6 +946,18 @@ void IrcConnection::processLine(const QString &line) {
     if (m_support.same(oldNick, m_nickname)) {
       m_nickname = newNick;
       emit nicknameChanged(m_nickname);
+    }
+    // Account and away state follow the nick.
+    const QString oldKey = m_support.fold(oldNick), newKey = m_support.fold(newNick);
+    if (oldKey != newKey) {
+      if (m_accounts.contains(oldKey))
+        m_accounts.insert(newKey, m_accounts.take(oldKey));
+      else
+        m_accounts.remove(newKey);
+      if (m_away.contains(oldKey))
+        m_away.insert(newKey, m_away.take(oldKey));
+      else
+        m_away.remove(newKey);
     }
     emit nickChanged(oldNick, newNick);
   } else if (command == "TOPIC") {

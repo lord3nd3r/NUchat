@@ -24,14 +24,14 @@ The image is an earlier window. The current UI adds a menu bar, a topic bar (cha
 
 - **Multi-server** — connect to multiple networks simultaneously
 - **SSL/TLS** on all connections with **per-network SASL** and **NickServ auto-identify**. The connection implements **PLAIN** and **EXTERNAL** only. `AUTHENTICATE PLAIN` is split into 400-byte chunks. A PEM client certificate and unencrypted key from Preferences are presented on the TLS handshake. The network list also offers `SCRAM-SHA-256` and `ECDSA-NIST256P-CHALLENGE`. The SASL preferences combo lists SCRAM-SHA-256 and ECDSA-NIST256P among other labels. Those choices are stored, and the connection rejects anything other than `PLAIN` and `EXTERNAL`. `auth/methodIndex` is saved and is not read when connecting
-- **IRCv3** — requests `server-time` and `multi-prefix`. ISUPPORT `PREFIX`, `CHANTYPES`, `CHANMODES`, and `CASEMAPPING` (`ascii`, `rfc1459`, `strict-rfc1459`) drive channel detection, nick prefixes, and identity. Until 005 arrives the client assumes rfc1459 and the usual `#&` / `qaohv` defaults
+- **IRCv3** — requests `server-time`, `multi-prefix`, `echo-message`, `account-notify`, `extended-join`, `away-notify`, and ZNC's `znc.in/self-message` when the server offers them. With `echo-message` your own lines are shown from the server's copy, so they carry the server's timestamp and appear once. Join lines show the user's services account, and away users are greyed out in the nick list (hover for the account and away message). Away state comes from `away-notify` only; NUchat does not send `WHO` on join, so users who were already away when you joined are not greyed out until they next set themselves away. ISUPPORT `PREFIX`, `CHANTYPES`, `CHANMODES`, and `CASEMAPPING` (`ascii`, `rfc1459`, `strict-rfc1459`) drive channel detection, nick prefixes, and identity. Until 005 arrives the client assumes rfc1459 and the usual `#&` / `qaohv` defaults
 - **Notify list** — tells you when friends come online or go offline, on every network or on one. Uses the server's `MONITOR` list when it has one, otherwise asks with `ISON` every minute. Manage it with `/NOTIFY` or User > Notify List...
 - **Reconnect** — a connection that does not finish within 30 seconds is aborted. Auto-reconnect also starts when a connection is refused or a DNS or proxy lookup fails. It waits the configured delay, then doubles it after each later attempt, up to 15 minutes
 - **25 built-in themes** — HexChat Dark, Monokai, Dracula, Nord, Gruvbox, Catppuccin, and more. Each theme object has 42 color properties. The theme named in the menu is **Rosé Pine**
 - **mIRC color codes** — foreground and background (palette and hex), bold, italic, underline, and strikethrough. Input shortcuts insert color, bold, underline, italic, and reset. There is no strikethrough shortcut (`\x1E` is rendered when it is already in the text). Reverse video swaps the two colors
 - **Clickable URLs** with inline image previews (off by default; enable under Preferences → URL Handlers). Fetches allow only http(s), block private and special-use addresses, check each redirect, and cap the on-disk cache at 100 MB
 - **DCC file transfer** — send and receive with progress, ETA, and speed. Sends listen in `dcc/portLow`–`dcc/portHigh` (default 1024–5000). Offers to loopback, unspecified, link-local, and other non-unicast addresses are rejected. Private-LAN offers stay pending for a manual accept unless `dcc/allowPrivatePeers` is set. Receives use the configured proxy, or they are refused when that proxy cannot be applied. An active send is refused while a proxy is configured, because it listens for a direct connection. There is no DCC CHAT; `/DCC` implements `SEND` only
-- **Nick list** with multi-select (Ctrl+click, Shift+click) and mode buttons (Op, DeOp, Ban, Kick, Voice, DeVoice)
+- **Nick list** with multi-select (Ctrl+click, Shift+click) and mode buttons (Op, DeOp, Ban, Kick, Voice, DeVoice). Away users are greyed out on servers with `away-notify`
 - **Tab nick-completion** with cycling
 - **Input history** — Up/Down arrow keys recall previous messages
 - **Paste flood protection** — confirmation dialog when a paste has more than three non-empty lines, including a paste that starts with `/`
@@ -341,8 +341,7 @@ A separate JavaScript loader (`ScriptManager`) loads `*.js` from the in-tree `sc
 ## TODO
 
 ### Planned Features
-- **`echo-message` CAP** — Server echoes your messages back with proper timestamp
-- **`account-notify` / `extended-join`** — Show account info in join messages
+- **`WHO` on join** — learn who is already away when you join a channel (away state currently comes from `away-notify` changes only)
 - **SASL SCRAM-SHA-256** — Modern SASL mechanism
 - **Detach/attach tabs** — Float channel tabs into separate windows
 - **AppImage / Flatpak / .deb packaging**

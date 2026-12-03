@@ -44,7 +44,7 @@ class ManagerRoutingTest : public QObject
     static IrcConnection *attach(IRCConnectionManager &mgr, ServerChannelModel &tree,
                                  const QString &name)
     {
-        auto *conn = new IrcConnection;
+        auto *conn = new IrcConnectionTestable;
         conn->setNickname(QStringLiteral("Alice"));
         mgr.m_connections.append(conn);
         mgr.m_connToName.insert(conn, name);
@@ -888,6 +888,95 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT((pump(), monRx.contains("MONITOR - erin")), 8000);
         settings.remove(QStringLiteral("notify/list"));
         settings.remove(QStringLiteral("notify/networks"));
+    }
+
+    // echo-message: our lines are shown once, from the server's echo.
+    void testEchoMessageShowsServerEchoOnly()
+    {
+        Settings settings;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        mgr.setSettings(&settings);
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        auto *conn = static_cast<IrcConnectionTestable *>(attach(mgr, tree, QStringLiteral("alpha")));
+        tree.addChannel(QStringLiteral("alpha"), QStringLiteral("#chan"));
+        mgr.m_activeServer = QStringLiteral("alpha");
+        mgr.m_activeChannel = QStringLiteral("#chan");
+        model.setBufferContext(QStringLiteral("alpha"), QStringLiteral("#chan"));
+        auto count = [&](const QString &channel, const QString &needle) {
+            int n = 0;
+            for (const auto &msg : mgr.m_history.value({QStringLiteral("alpha"), channel}))
+                n += msg.text.contains(needle) ? 1 : 0;
+            return n;
+        };
+
+        // Without the cap the line is echoed locally.
+        QVERIFY(mgr.handleSlashCommand(conn, "#chan", "SAY", QStringLiteral("before cap")));
+        QCOMPARE(count("#chan", "<Alice> before cap"), 1);
+
+        conn->feedLine(QStringLiteral(":srv CAP Alice ACK :echo-message"));
+        QVERIFY(mgr.handleSlashCommand(conn, "#chan", "SAY", QStringLiteral("hello")));
+        QVERIFY(mgr.handleSlashCommand(conn, "#chan", "ME", QStringLiteral("waves")));
+        mgr.sendMessage(QStringLiteral("#chan"), QStringLiteral("typed line"));
+        QCOMPARE(count("#chan", "hello"), 0);
+        QCOMPARE(count("#chan", "waves"), 0);
+        QCOMPARE(count("#chan", "typed line"), 0);
+        conn->feedLine(QStringLiteral("@time=2026-01-01T00:00:00.000Z :Alice!a@h PRIVMSG #chan :hello"));
+        conn->feedLine(QStringLiteral(":Alice!a@h PRIVMSG #chan :\x01" "ACTION waves\x01"));
+        QCOMPARE(count("#chan", "<Alice> hello"), 1);
+        QCOMPARE(count("#chan", "* Alice waves"), 1);
+
+        // A private message's echo goes to the recipient's query, redacted.
+        QVERIFY(mgr.handleSlashCommand(conn, "#chan", "MSG", QStringLiteral("NickServ IDENTIFY hunter2")));
+        conn->feedLine(QStringLiteral(":Alice!a@h PRIVMSG NickServ :IDENTIFY hunter2"));
+        QCOMPARE(count("NickServ", "IDENTIFY"), 1);
+        QCOMPARE(count("NickServ", "hunter2"), 0);
+
+        // Our own CTCP requests, DCC offers and CTCP replies are not shown.
+        conn->feedLine(QStringLiteral(":Alice!a@h PRIVMSG bob :\x01VERSION\x01"));
+        conn->feedLine(QStringLiteral(":Alice!a@h PRIVMSG bob :\x01" "DCC SEND f.txt 2130706433 5000 10\x01"));
+        conn->feedLine(QStringLiteral(":Alice!a@h NOTICE bob :\x01VERSION NUchat\x01"));
+        QCOMPARE(count("alpha", "from Alice"), 0);
+        QCOMPARE(count("alpha", "DCC SEND offer"), 0);
+        QCOMPARE(count("alpha", "VERSION NUchat"), 0);
+        // A notice we sent is shown as sent to its target.
+        conn->feedLine(QStringLiteral(":Alice!a@h NOTICE #chan :heads up"));
+        conn->feedLine(QStringLiteral(":Alice!a@h NOTICE carol :psst"));
+        QCOMPARE(count("#chan", "-Alice- heads up"), 1);
+        QCOMPARE(count("alpha", "->carol- psst"), 1);
+    }
+
+    void testJoinShowsAccountAndAwayLookup()
+    {
+        Settings settings;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        mgr.setSettings(&settings);
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        auto *conn = static_cast<IrcConnectionTestable *>(attach(mgr, tree, QStringLiteral("alpha")));
+        mgr.m_activeServer = QStringLiteral("alpha");
+        mgr.m_activeChannel = QStringLiteral("#chan");
+        conn->feedLine(QStringLiteral(":srv CAP Alice ACK :extended-join account-notify away-notify"));
+        QSignalSpy info(&mgr, &IRCConnectionManager::userInfoChanged);
+
+        conn->feedLine(QStringLiteral(":bob!b@h JOIN #chan bobacct :Bob"));
+        conn->feedLine(QStringLiteral(":carol!c@h JOIN #chan * :Carol"));
+        QVERIFY(historyHas(mgr, "alpha", "#chan", QStringLiteral("bob has joined #chan (account: bobacct)")));
+        QVERIFY(historyHas(mgr, "alpha", "#chan", QStringLiteral("carol has joined #chan")));
+        QVERIFY(!historyHas(mgr, "alpha", "#chan", QStringLiteral("carol has joined #chan (")));
+        QCOMPARE(mgr.nickAccount(QStringLiteral("Bob")), QStringLiteral("bobacct"));
+
+        const int before = mgr.userInfoRevision();
+        conn->feedLine(QStringLiteral(":carol!c@h AWAY :lunch"));
+        QVERIFY(mgr.isNickAway(QStringLiteral("carol")));
+        QCOMPARE(mgr.nickAwayMessage(QStringLiteral("carol")), QStringLiteral("lunch"));
+        QVERIFY(!mgr.isNickAway(QStringLiteral("bob")));
+        QVERIFY(mgr.userInfoRevision() > before);
+        QVERIFY(info.count() >= 2);
     }
 
 private:

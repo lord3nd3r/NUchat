@@ -30,6 +30,9 @@ class IRCConnectionManager : public QObject {
       QStringList channelUsers READ channelUsers NOTIFY channelUsersChanged)
   Q_PROPERTY(bool isAway READ isAway NOTIFY awayStateChanged)
   Q_PROPERTY(int lagMs READ lagMs NOTIFY lagChanged)
+  // Bumped when a user's away state or account changes, so QML bindings
+  // that call isNickAway()/nickAccount() re-evaluate.
+  Q_PROPERTY(int userInfoRevision READ userInfoRevision NOTIFY userInfoChanged)
 
 public:
   explicit IRCConnectionManager(QObject *parent = nullptr);
@@ -41,6 +44,13 @@ public:
   void setSettings(Settings *settings);
   void setDccManager(DccManager *dcc) { m_dccManager = dcc; }
   int lagMs() const { return m_lagMs; }
+  int userInfoRevision() const { return m_userInfoRevision; }
+
+  // IRCv3 user state on the active server (away-notify, account-notify,
+  // extended-join).
+  Q_INVOKABLE bool isNickAway(const QString &nick) const;
+  Q_INVOKABLE QString nickAwayMessage(const QString &nick) const;
+  Q_INVOKABLE QString nickAccount(const QString &nick) const;
 
   // Connect to a server  (called from C++ or QML)
   Q_INVOKABLE void connectToServer(const QString &host, int port = 6697,
@@ -214,6 +224,7 @@ signals:
   void unreadStateChanged();
   void ignoreListChanged();
   void notifyListChanged();
+  void userInfoChanged();
   void awayStateChanged(bool away);
   void awayLogUpdated();
   void urlGrabbed(const QString &url, const QString &nick,
@@ -356,6 +367,11 @@ private:
   };
   QHash<IrcConnection *, NotifyState> m_notify;
   QTimer m_isonTimer;
+
+  int m_userInfoRevision = 0;
+  // echo-message: the server sends our own messages back, so they are shown
+  // from the echo instead of locally.
+  static bool serverEchoes(IrcConnection *conn);
   static constexpr int kIsonIntervalMs = 60000;
   int m_lagMs = -1; // -1 = unknown (aggregate / active connection)
 

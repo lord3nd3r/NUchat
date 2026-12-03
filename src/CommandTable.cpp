@@ -52,6 +52,7 @@ void IRCConnectionManager::initCommandTable() {
     QString ch = target.isEmpty() ? m_activeChannel : target;
     if (!ch.isEmpty() && !args.isEmpty()) {
       conn->sendMessage(ch, args);
+      if (serverEchoes(conn)) return true; // shown from the server's echo
       const QString shown = CredentialRedactor::redactOutgoingChat(ch, args);
       QString nick = conn->nickname(), displayNick = nick;
       ChannelKey key{m_activeServer, ch};
@@ -76,6 +77,7 @@ void IRCConnectionManager::initCommandTable() {
     if (!conn->support().isChannel(tgt)) openQuery(m_activeServer, tgt);
     if (!msg.isEmpty()) {
       conn->sendMessage(tgt, msg);
+      if (serverEchoes(conn)) return true; // shown from the server's echo
       const QString shown = CredentialRedactor::redactOutgoingChat(tgt, msg);
       QString text = "<" + conn->nickname() + "> " + shown;
       appendToChannel(m_activeServer, tgt, "chat", text);
@@ -88,6 +90,7 @@ void IRCConnectionManager::initCommandTable() {
 
   T["ME"] = [this](IrcConnection *conn, const QString &target, const QString &args) -> bool {
     conn->sendMessage(target, "\x01" "ACTION " + args + "\x01");
+    if (serverEchoes(conn)) return true;
     QString text = "* " + conn->nickname() + " " + args;
     if (m_msgModel && m_activeChannel == target) m_msgModel->addMessage("action", text);
     appendToChannel(m_activeServer, target, "action", text);
@@ -102,6 +105,7 @@ void IRCConnectionManager::initCommandTable() {
     QString who = args.trimmed();
     QString msg = "slaps " + who + " around a bit with a large trout";
     conn->sendMessage(target, "\x01" "ACTION " + msg + "\x01");
+    if (serverEchoes(conn)) return true;
     QString text = "* " + conn->nickname() + " " + msg;
     if (m_msgModel && m_activeChannel == target) m_msgModel->addMessage("action", text);
     appendToChannel(m_activeServer, target, "action", text);
@@ -355,6 +359,7 @@ void IRCConnectionManager::initCommandTable() {
   T["SYSINFO"] = [this](IrcConnection *conn, const QString &target, const QString &) -> bool {
     QString info = gatherSysInfo();
     conn->sendRaw("PRIVMSG " + target + " :\x01" "ACTION " + info + "\x01");
+    if (serverEchoes(conn)) return true;
     QString text = "* " + conn->nickname() + " " + info;
     if (m_msgModel) m_msgModel->addMessage("action", text);
     appendToChannel(m_activeServer, target, "action", text);
@@ -479,6 +484,7 @@ void IRCConnectionManager::initCommandTable() {
       for (const QString &line : lines) {
         if (sendOutput && connGuard && connGuard->isConnected()) {
           connGuard->sendMessage(tgt, line);
+          if (serverEchoes(connGuard)) continue;
           QString echo = "<" + connGuard->nickname() + "> " + line;
           appendToChannel(m_activeServer, tgt, "chat", echo);
           if (m_msgModel && m_activeChannel == tgt)

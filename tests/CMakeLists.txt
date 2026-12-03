@@ -16,7 +16,7 @@ add_test(NAME settings COMMAND test_settings)
 
 # ── test_ircparsing ───────────────────────────────────────────────────────────
 add_executable(test_ircparsing test_ircparsing.cpp)
-target_link_libraries(test_ircparsing PRIVATE Qt6::Test nuchatcore)
+target_link_libraries(test_ircparsing PRIVATE Qt6::Test Qt6::Network nuchatcore)
 target_include_directories(test_ircparsing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME ircparsing COMMAND test_ircparsing)
 

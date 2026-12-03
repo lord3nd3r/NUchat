@@ -294,6 +294,8 @@ void IRCConnectionManager::sendMessage(const QString &target,
 
   // Regular message (including "//text" and path-like "/etc/passwd")
   conn->sendMessage(target, literal);
+  if (serverEchoes(conn))
+    return; // shown when the server echoes it back
 
   // Show our own message locally with status prefix
   QString nick = conn->nickname();
@@ -715,7 +717,11 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
               }
             }
 
-            QString text = "<" + displayNick + "> " + message;
+            // Our own line (echo-message or ZNC self-message): hide any
+            // password the same way the local echo does.
+            QString text = "<" + displayNick + "> " +
+                           (fromSelf ? CredentialRedactor::redactOutgoingChat(target, message)
+                                     : message);
             m_appendingOwnLine = fromSelf;
             appendToChannel(srv, channel, "chat", text);
             m_appendingOwnLine = false;
@@ -740,6 +746,12 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
             if (isIgnoredFrom(conn, prefix,
                               ctcpReply ? IgnoreCtcp : IgnoreNotice))
               return;
+            // Echo of our own notice (echo-message). Our automatic CTCP
+            // replies are not shown; a notice we typed goes where it was sent.
+            const bool fromSelf = conn->support().same(nick, conn->nickname()) &&
+                                  !conn->support().same(target, conn->nickname());
+            if (fromSelf && ctcpReply)
+              return;
 
             QString text = "-" + nick + "- " + message;
             // Route to the target channel if it's a channel, to query if one
@@ -747,6 +759,9 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
             QString dest;
             if (conn->support().isChannel(target)) {
               dest = target;
+            } else if (fromSelf) {
+              dest = m_treeModel && m_treeModel->hasChannel(srv, target) ? target : srv;
+              text = "->" + target + "- " + message;
             } else if (m_treeModel && m_treeModel->hasChannel(srv, nick)) {
               // Route to existing query window for this user
               dest = nick;
@@ -766,6 +781,16 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
               }
             }
           });
+
+  // IRCv3 user state (account-notify, extended-join, away-notify)
+  connect(conn, &IrcConnection::accountChanged, this, [this]() {
+    ++m_userInfoRevision;
+    emit userInfoChanged();
+  });
+  connect(conn, &IrcConnection::awayChanged, this, [this]() {
+    ++m_userInfoRevision;
+    emit userInfoChanged();
+  });
 
   // JOIN
   connect(
@@ -799,6 +824,9 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
           conn->sendRaw("MODE " + channel);
         } else {
           QString text = nick + " has joined " + channel;
+          const QString account = conn->accountFor(nick);
+          if (!account.isEmpty())
+            text += " (account: " + account + ")";
           appendToChannel(srv, channel, "system", text);
           if (m_msgModel && isViewing(srv, channel)) {
             m_msgModel->addMessage("system", text);
@@ -1087,6 +1115,11 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
             // (IRC targets are case-insensitive)
             QString channel = target;
             const bool fromSelf = conn->support().same(nick, conn->nickname());
+            // Our own CTCP requests and DCC offers come back with
+            // echo-message or ZNC self-message: not for us to handle.
+            if (fromSelf && command != "ACTION" &&
+                !conn->support().same(target, conn->nickname()))
+              return;
             if (conn->support().same(target, conn->nickname())) {
               channel = nick; // PM
             }
@@ -2072,6 +2105,29 @@ bool IRCConnectionManager::isIgnoredFrom(IrcConnection *conn,
 bool IRCConnectionManager::ctcpRepliesEnabled() const {
   return !m_settings ||
          m_settings->getBool(QStringLiteral("adv/ctcpReplies"), true);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  IRCv3 user state for the nick list
+// ═══════════════════════════════════════════════════════════════════
+
+bool IRCConnectionManager::serverEchoes(IrcConnection *conn) {
+  return conn && conn->capEnabled(QStringLiteral("echo-message"));
+}
+
+bool IRCConnectionManager::isNickAway(const QString &nick) const {
+  IrcConnection *conn = activeConnection();
+  return conn && conn->isAway(nick);
+}
+
+QString IRCConnectionManager::nickAwayMessage(const QString &nick) const {
+  IrcConnection *conn = activeConnection();
+  return conn ? conn->awayMessage(nick) : QString();
+}
+
+QString IRCConnectionManager::nickAccount(const QString &nick) const {
+  IrcConnection *conn = activeConnection();
+  return conn ? conn->accountFor(nick) : QString();
 }
 
 // ═══════════════════════════════════════════════════════════════════

@@ -489,6 +489,18 @@ void IrcConnection::setAccount(const QString &nick, const QString &account) {
   emit accountChanged(nick, acct);
 }
 
+// WHO flags start with H (here) or G (gone). WHO carries no away message,
+// so a user only known to be away from WHO has an empty message.
+void IrcConnection::setAwayFromWho(const QString &nick, bool away) {
+  const QString key = m_support.fold(nick);
+  if (away && !m_away.contains(key)) {
+    m_away.insert(key, QString());
+    emit awayChanged(nick, true, QString());
+  } else if (!away && m_away.remove(key)) {
+    emit awayChanged(nick, false, QString());
+  }
+}
+
 void IrcConnection::clearUserState() {
   m_accounts.clear();
   m_away.clear();
@@ -724,6 +736,19 @@ void IrcConnection::processLine(const QString &line) {
     // on this same delivery already see PREFIX / CHANTYPES / CASEMAPPING.
     if (numeric == 5)
       m_support.apply005(numParams);
+
+    // WHO replies tell us who is away (and, with WHOX, their account).
+    // RPL_WHOREPLY 352: <channel> <user> <host> <server> <nick> <flags> :<hops> <realname>
+    if (numeric == 352 && numParams.size() >= 6) {
+      setAwayFromWho(numParams[4], numParams[5].startsWith('G'));
+    }
+    // RPL_WHOSPCRPL 354 for our "%tcnuhfa,152":
+    // <token> <channel> <user> <host> <nick> <flags> <account>
+    else if (numeric == 354 && numParams.size() >= 7 &&
+             numParams[0] == QLatin1String(kWhoxToken)) {
+      setAwayFromWho(numParams[4], numParams[5].startsWith('G'));
+      setAccount(numParams[4], numParams[6] == QLatin1String("0") ? QString() : numParams[6]);
+    }
 
     emit numericReceived(numeric, numParams, numTrailing);
 

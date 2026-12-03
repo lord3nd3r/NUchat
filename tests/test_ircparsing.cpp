@@ -332,6 +332,22 @@ private slots:
         QVERIFY(!conn.isAway("robert"));
         QCOMPARE(conn.accountFor("robert"), QString());
 
+        // WHO replies: G = away, H = here; WHOX also carries the account.
+        conn.feedLine(":srv 352 Alice #chan e e.host srv erin G :0 Erin");
+        QVERIFY(conn.isAway("erin"));
+        QCOMPARE(conn.awayMessage("erin"), QString());
+        conn.feedLine(":srv 352 Alice #chan e e.host srv erin H :0 Erin");
+        QVERIFY(!conn.isAway("erin"));
+        conn.feedLine(":srv 354 Alice 152 #chan f f.host frank G frankacct");
+        QVERIFY(conn.isAway("frank"));
+        QCOMPARE(conn.accountFor("frank"), QString("frankacct"));
+        conn.feedLine(":srv 354 Alice 152 #chan f f.host frank H 0");
+        QVERIFY(!conn.isAway("frank"));
+        QCOMPARE(conn.accountFor("frank"), QString());
+        // Someone else's WHOX format is left alone.
+        conn.feedLine(":srv 354 Alice 999 #chan g g.host gina G ginaacct");
+        QVERIFY(!conn.isAway("gina"));
+
         // A plain JOIN (no extended-join) does not touch the account.
         IrcConnectionTestable plain;
         plain.feedLine(":dave!d@h JOIN #chan");

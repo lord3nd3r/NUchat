@@ -135,6 +135,7 @@ Dialog {
         chkCAP.checked              = boolSetting("adv/capNegotiation", true)
         txtPerformCmds.text         = appSettings.value("adv/performCommands", "/mode %n +x")
         chkShowRawIRC.checked       = boolSetting("adv/showRawIRC", boolSetting("adv/showRaw", false))
+        chkWhoOnJoin.checked        = boolSetting("irc/whoOnJoin", true)
         chkCtcpReplies.checked      = boolSetting("adv/ctcpReplies", true)
         txtCmdChar.text             = appSettings.value("adv/cmdChar", "/")
 
@@ -1294,6 +1295,9 @@ Dialog {
                             wrapMode: Text.Wrap
                         }
                     }
+                    CheckBox { id: chkWhoOnJoin; text: "Ask the server who is away (WHO) after joining a channel"
+                        onCheckedChanged: saveSetting("irc/whoOnJoin", checked)
+                        contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }
                     CheckBox { id: chkShowRawIRC; text: "Show raw IRC in server tab"
                         onCheckedChanged: saveSetting("adv/showRawIRC", checked)
                         contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }

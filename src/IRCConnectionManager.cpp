@@ -28,6 +28,14 @@
 #include <type_traits>
 
 IRCConnectionManager::IRCConnectionManager(QObject *parent) : QObject(parent) {
+  m_userInfoTimer.setSingleShot(true);
+  m_userInfoTimer.setInterval(50);
+  connect(&m_userInfoTimer, &QTimer::timeout, this, [this]() {
+    ++m_userInfoRevision;
+    emit userInfoChanged();
+  });
+  m_whoTimer.setInterval(kWhoIntervalMs);
+  connect(&m_whoTimer, &QTimer::timeout, this, &IRCConnectionManager::pumpWho);
   // ── Notify list: ISON poll for servers without MONITOR ──
   m_isonTimer.setInterval(kIsonIntervalMs);
   connect(&m_isonTimer, &QTimer::timeout, this, [this]() {
@@ -639,8 +647,9 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
       attemptReconnect(srv);
     }
 
-    // Clean up lag and notify state for this connection
+    // Clean up lag, WHO and notify state for this connection
     m_lagState.remove(conn);
+    clearWho(conn);
     if (m_notify.remove(conn))
       emit notifyListChanged();
 
@@ -784,12 +793,12 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
 
   // IRCv3 user state (account-notify, extended-join, away-notify)
   connect(conn, &IrcConnection::accountChanged, this, [this]() {
-    ++m_userInfoRevision;
-    emit userInfoChanged();
+    if (!m_userInfoTimer.isActive())
+      m_userInfoTimer.start();
   });
   connect(conn, &IrcConnection::awayChanged, this, [this]() {
-    ++m_userInfoRevision;
-    emit userInfoChanged();
+    if (!m_userInfoTimer.isActive())
+      m_userInfoTimer.start();
   });
 
   // JOIN
@@ -822,6 +831,8 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
             switchToChannel(srv, channel);
           // Request channel modes so we can display them
           conn->sendRaw("MODE " + channel);
+          // WHO it once its NAMES list says how big it is
+          m_whoAfterNames[conn].insert(conn->support().fold(channel));
         } else {
           QString text = nick + " has joined " + channel;
           const QString account = conn->accountFor(nick);
@@ -1217,6 +1228,10 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
             QString srv = serverNameFor(conn);
             ChannelKey key{srv, channel};
             m_users[key] = names;
+            if (m_whoAfterNames[conn].remove(conn->support().fold(channel)) &&
+                names.size() <= kWhoMaxUsers &&
+                (!m_settings || m_settings->getBool(QStringLiteral("irc/whoOnJoin"), true)))
+              queueWho(conn, channel);
             // Emit if this is the active channel
             if (isViewing(srv, channel)) {
               emit channelUsersChanged(channelUsers());
@@ -1242,6 +1257,20 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
         // RPL_ISON for our own notify poll is consumed silently.
         if (code == 303 && consumeIsonReply(conn, trailing))
           return;
+        // Replies to our own WHO-on-join are not shown.
+        if (code == 352 || code == 354 || code == 315) {
+          const QString inFlight = m_whoInFlight.value(conn);
+          const bool ours =
+              code == 354 ? params.value(0) == QLatin1String(IrcConnection::kWhoxToken)
+                          : !inFlight.isEmpty() &&
+                                conn->support().fold(params.value(0)) == inFlight;
+          if (ours) {
+            if (code == 315 && !inFlight.isEmpty() &&
+                conn->support().fold(params.value(0)) == inFlight)
+              m_whoInFlight.remove(conn);
+            return;
+          }
+        }
 
         // ── WHOIS replies (311–319, 330, 338, 378, 671) ──
         // Accumulate all WHOIS lines into a buffer, then display as a
@@ -1476,6 +1505,23 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
         else if (code == 368) {
           QString channel = params.value(0);
           emit banListEnd(channel);
+        }
+        // ── WHO the user asked for (our own WHO-on-join returned above) ──
+        // 352: <channel> <user> <host> <server> <nick> <flags> :<hops> <realname>
+        // 354: WHOX fields in the order the request named them
+        // 315: <mask> :End of WHO list
+        else if (code == 352 || code == 354 || code == 315) {
+          QString text;
+          if (code == 352 && params.size() >= 6)
+            text = "WHO " + params[0] + ": " + params[4] + " (" + params[1] + "@" +
+                   params[2] + ") " + params[5] + " " + trailing.section(' ', 1);
+          else if (code == 315)
+            text = "End of WHO list for " + params.value(0);
+          else
+            text = "WHO: " + params.join(' ');
+          appendToChannel(srv, srv, "system", text);
+          if (m_msgModel && isViewing(srv, srv))
+            m_msgModel->addMessage("system", text);
         }
         else if ((code >= 372 && code <= 376) || code == 2 || code == 3 ||
                  code == 4 || code == 5 || code == 251 || code == 252 ||
@@ -2105,6 +2151,58 @@ bool IRCConnectionManager::isIgnoredFrom(IrcConnection *conn,
 bool IRCConnectionManager::ctcpRepliesEnabled() const {
   return !m_settings ||
          m_settings->getBool(QStringLiteral("adv/ctcpReplies"), true);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  WHO on join
+// ═══════════════════════════════════════════════════════════════════
+
+void IRCConnectionManager::queueWho(IrcConnection *conn, const QString &channel) {
+  QStringList &q = m_whoQueue[conn];
+  for (const QString &c : std::as_const(q))
+    if (conn->support().same(c, channel))
+      return;
+  q << channel;
+  if (!m_whoTimer.isActive()) {
+    m_whoTimer.start();
+    pumpWho(); // the first one goes out right away
+  }
+}
+
+void IRCConnectionManager::pumpWho() {
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  bool pending = false;
+  for (IrcConnection *conn : std::as_const(m_connections)) {
+    if (!conn)
+      continue;
+    auto qit = m_whoQueue.find(conn);
+    const bool busy = m_whoInFlight.contains(conn);
+    if (busy && now - m_whoSentAt.value(conn) > kWhoStaleMs)
+      m_whoInFlight.remove(conn); // never answered: move on
+    if (qit == m_whoQueue.end() || qit->isEmpty()) {
+      pending = pending || m_whoInFlight.contains(conn);
+      continue;
+    }
+    pending = true;
+    if (m_whoInFlight.contains(conn) || !conn->isConnected())
+      continue;
+    const QString channel = qit->takeFirst();
+    m_whoInFlight.insert(conn, conn->support().fold(channel));
+    m_whoSentAt.insert(conn, now);
+    if (conn->support().hasWhox())
+      conn->sendRaw("WHO " + channel + " %tcnuhfa," + IrcConnection::kWhoxToken);
+    else
+      conn->sendRaw("WHO " + channel);
+  }
+  if (!pending)
+    m_whoTimer.stop();
+}
+
+void IRCConnectionManager::clearWho(IrcConnection *conn) {
+  m_whoAfterNames.remove(conn);
+  m_whoQueue.remove(conn);
+  m_whoInFlight.remove(conn);
+  m_whoSentAt.remove(conn);
 }
 
 // ═══════════════════════════════════════════════════════════════════

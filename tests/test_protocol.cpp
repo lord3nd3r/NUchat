@@ -100,6 +100,13 @@ private slots:
     QVERIFY(!unlimited.hasMonitor());
   }
 
+  void testIsupportWhoxToken() {
+    IrcSupport s;
+    QVERIFY(!s.hasWhox());
+    s.apply005(QStringList() << QStringLiteral("WHOX") << QStringLiteral("are supported"));
+    QVERIFY(s.hasWhox());
+  }
+
   void testDefaultModesMatchPreviousHardCoding() {
     IrcSupport support;
     QVERIFY(support.isChannel(QStringLiteral("#a")));

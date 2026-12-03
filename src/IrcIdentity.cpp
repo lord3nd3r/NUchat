@@ -175,6 +175,10 @@ void IrcSupport::applyToken(const QString &token) {
     m_monitor = val.isEmpty() ? 0 : qMax(0, val.toInt());
   } else if (key == QLatin1String("-MONITOR")) {
     m_monitor = -1;
+  } else if (key == QLatin1String("WHOX")) {
+    m_whox = true;
+  } else if (key == QLatin1String("-WHOX")) {
+    m_whox = false;
   }
 }
 

@@ -1938,7 +1938,7 @@ ApplicationWindow {
                         ToolTip.delay: 600
                         ToolTip.text: (account !== "" ? "Account: " + account : "")
                                       + (account !== "" && isAway ? "\n" : "")
-                                      + (isAway ? "Away: " + awayMsg : "")
+                                      + (isAway ? (awayMsg !== "" ? "Away: " + awayMsg : "Away") : "")
 
                         Text {
                             anchors.left: parent.left

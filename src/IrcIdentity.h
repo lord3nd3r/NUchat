@@ -91,6 +91,8 @@ public:
 
   // ISUPPORT MONITOR: absent -1, present without a limit 0, else the limit.
   bool hasMonitor() const { return m_monitor >= 0; }
+  // ISUPPORT WHOX: WHO accepts %fields and answers with RPL_WHOSPCRPL (354).
+  bool hasWhox() const { return m_whox; }
   int monitorLimit() const { return m_monitor; }
 
   QString listModes() const { return m_listModes; }
@@ -106,6 +108,7 @@ private:
   QString m_alwaysParam;
   QString m_setParam;
   int m_monitor = -1;
+  bool m_whox = false;
 };
 
 struct IrcNetworkFacts {

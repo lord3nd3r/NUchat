@@ -369,6 +369,23 @@ private:
   QTimer m_isonTimer;
 
   int m_userInfoRevision = 0;
+  QTimer m_userInfoTimer; // coalesces a burst of WHO replies into one update
+
+  // ── WHO on join: learn who is already away (and accounts with WHOX) ──
+  // Channels are queued after their NAMES list arrives and sent one at a
+  // time per connection, at most one per tick, so joining many channels at
+  // connect does not flood. Replies to these requests are not shown.
+  QHash<IrcConnection *, QSet<QString>> m_whoAfterNames; // folded channels just joined
+  QHash<IrcConnection *, QStringList> m_whoQueue;
+  QHash<IrcConnection *, QString> m_whoInFlight;          // folded channel
+  QHash<IrcConnection *, qint64> m_whoSentAt;             // ms since epoch
+  QTimer m_whoTimer;
+  static constexpr int kWhoIntervalMs = 1500;
+  static constexpr int kWhoMaxUsers = 500;   // skip WHO for bigger channels
+  static constexpr int kWhoStaleMs = 30000;  // give up on an unanswered WHO
+  void queueWho(IrcConnection *conn, const QString &channel);
+  void pumpWho();
+  void clearWho(IrcConnection *conn);
   // echo-message: the server sends our own messages back, so they are shown
   // from the echo instead of locally.
   static bool serverEchoes(IrcConnection *conn);

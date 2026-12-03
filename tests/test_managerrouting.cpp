@@ -975,8 +975,73 @@ private slots:
         QVERIFY(mgr.isNickAway(QStringLiteral("carol")));
         QCOMPARE(mgr.nickAwayMessage(QStringLiteral("carol")), QStringLiteral("lunch"));
         QVERIFY(!mgr.isNickAway(QStringLiteral("bob")));
-        QVERIFY(mgr.userInfoRevision() > before);
-        QVERIFY(info.count() >= 2);
+        QTRY_VERIFY(mgr.userInfoRevision() > before);
+        QVERIFY(info.count() >= 1); // a burst of changes is one update
+    }
+
+    // WHO after joining: queued one channel at a time, WHOX when offered,
+    // and the replies are not shown.
+    void testWhoOnJoinIsQueuedAndHidden()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        Settings settings;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        settings.remove(QStringLiteral("irc/whoOnJoin"));
+        settings.remove(QStringLiteral("notify/list"));
+        settings.remove(QStringLiteral("notify/networks"));
+        settings.setBool(QStringLiteral("ui/tabsInBackground"), true);
+        mgr.setSettings(&settings);
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        auto *conn = new IrcConnectionTestable;
+        conn->setNickname(QStringLiteral("Alice"));
+        mgr.m_connections.append(conn);
+        mgr.m_connToName.insert(conn, QStringLiteral("alpha"));
+        mgr.wireConnection(conn);
+        tree.addServer(QStringLiteral("alpha"));
+        conn->connectToServer(QStringLiteral("127.0.0.1"), server.serverPort(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        QTcpSocket *peer = server.nextPendingConnection();
+        QVERIFY(peer);
+        QByteArray rx;
+        auto pump = [&]() {
+            QTest::qWait(50);
+            rx += peer->readAll();
+        };
+        QTest::qWait(300);
+        pump();
+        conn->feedLine(QStringLiteral(":srv 001 Alice :Welcome"));
+        conn->feedLine(QStringLiteral(":srv 005 Alice WHOX :are supported by this server"));
+        conn->feedLine(QStringLiteral(":srv CAP Alice ACK :away-notify"));
+        for (const char *ch : {"#a", "#b"}) {
+            const QString c = QString::fromLatin1(ch);
+            conn->feedLine(":Alice!a@h JOIN " + c);
+            conn->feedLine(":srv 353 Alice = " + c + " :Alice bob carol");
+            conn->feedLine(":srv 366 Alice " + c + " :End of /NAMES list.");
+        }
+        QTRY_VERIFY_WITH_TIMEOUT((pump(), rx.contains("WHO #a %tcnuhfa,152")), 8000);
+        pump();
+        QVERIFY(!rx.contains("WHO #b")); // waits for #a to finish
+        conn->feedLine(QStringLiteral(":srv 354 Alice 152 #a b b.host bob G bobacct"));
+        conn->feedLine(QStringLiteral(":srv 354 Alice 152 #a c c.host carol H 0"));
+        conn->feedLine(QStringLiteral(":srv 315 Alice #a :End of /WHO list."));
+        QVERIFY(conn->isAway(QStringLiteral("bob")));
+        QCOMPARE(conn->accountFor(QStringLiteral("bob")), QStringLiteral("bobacct"));
+        QTRY_VERIFY_WITH_TIMEOUT((pump(), rx.contains("WHO #b %tcnuhfa,152")), 8000);
+        QVERIFY(!historyHas(mgr, "alpha", "alpha", QStringLiteral("bob")));
+        QVERIFY(!historyHas(mgr, "alpha", "alpha", QStringLiteral("End of WHO")));
+
+        // A WHO the user typed is shown as usual.
+        conn->feedLine(QStringLiteral(":srv 315 Alice #b :End of /WHO list."));
+        conn->feedLine(QStringLiteral(":srv 352 Alice #zzz z z.host srv zed H :0 Zed Z"));
+        conn->feedLine(QStringLiteral(":srv 315 Alice #zzz :End of /WHO list."));
+        QVERIFY(historyHas(mgr, "alpha", "alpha", QStringLiteral("WHO #zzz: zed (z@z.host) H Zed Z")));
+        QVERIFY(historyHas(mgr, "alpha", "alpha", QStringLiteral("End of WHO list for #zzz")));
+        QVERIFY(!historyHas(mgr, "alpha", "alpha", QStringLiteral("End of WHO list for #a")));
+        settings.remove(QStringLiteral("ui/tabsInBackground"));
     }
 
 private:

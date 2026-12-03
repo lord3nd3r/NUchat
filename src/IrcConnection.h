@@ -80,6 +80,9 @@ public:
     // Away state from away-notify.
     bool isAway(const QString &nick) const { return m_away.contains(m_support.fold(nick)); }
     QString awayMessage(const QString &nick) const { return m_away.value(m_support.fold(nick)); }
+
+    // WHOX token NUchat puts on its own WHO requests ("WHO #c %tcnuhfa,152").
+    static constexpr const char *kWhoxToken = "152";
     // Server-time of the line currently being dispatched. Invalid when the
     // line had no time tag. Cleared after the line's slots have returned.
     QDateTime serverTime() const { return m_serverTime; }
@@ -215,6 +218,7 @@ private:
     QHash<QString, QString> m_accounts;  // extended-join / account-notify
     QHash<QString, QString> m_away;      // away-notify: nick -> away message
     void setAccount(const QString &nick, const QString &account);
+    void setAwayFromWho(const QString &nick, bool away);
     void clearUserState();
 
     CtcpReplyPolicy m_ctcpReplyPolicy;

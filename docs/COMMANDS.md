@@ -31,7 +31,7 @@ A line that starts with `//` is sent as a normal message with one slash removed,
 |---------|---------|-------------|
 | `/WHOIS` | `/W`, `/WI` | WHOIS lookup |
 | `/WHOWAS` | `/WW` | WHOWAS lookup |
-| `/WHO` | | WHO query |
+| `/WHO` | | WHO query. Replies are shown in the server tab. The WHO NUchat sends by itself after joining a channel is not shown |
 | `/NAMES` | | List channel names |
 | `/USERHOST` | | Userhost lookup |
 | `/LIST` | | Channel list |

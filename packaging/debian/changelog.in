@@ -1,0 +1,6 @@
+nuchat (@PROJECT_VERSION@) unstable; urgency=medium
+
+  * Upstream release @PROJECT_VERSION@. See
+    https://github.com/lord3nd3r/NUchat/blob/main/CHANGELOG.md
+
+ -- lord3nd3r <lord3nd3r@gmail.com>  @NUCHAT_DEB_DATE@

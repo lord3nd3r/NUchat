@@ -60,3 +60,162 @@ jobs:
         with:
           name: nuchat-linux
           path: build/src/nuchat
+
+  # Debian/Ubuntu package for Ubuntu 24.04 LTS and newer (distro Qt).
+  deb:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential cmake file dpkg-dev lintian \
+            qt6-base-dev qt6-declarative-dev \
+            libgl1-mesa-dev python3-dev liblua5.4-dev libhunspell-dev \
+            qtkeychain-qt6-dev
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DNUCHAT_REQUIRE_KEYCHAIN=ON
+
+      - name: Build
+        run: cmake --build build --parallel $(nproc)
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          (cd build && cpack -G DEB)
+          mkdir -p dist
+          mv build/nuchat-*.deb dist/
+          dpkg-deb -I dist/nuchat-*.deb
+          lintian --no-tag-display-limit dist/nuchat-*.deb || true
+
+      - name: Install and start headless
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./dist/nuchat-*.deb
+          rc=0
+          QT_QPA_PLATFORM=offscreen XDG_CONFIG_HOME="$RUNNER_TEMP/cfg" timeout 10 /usr/bin/nuchat || rc=$?
+          # 124 means it was still running when the timeout stopped it.
+          test "$rc" -eq 124
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nuchat-deb
+          path: dist/nuchat-*.deb
+          if-no-files-found: error
+
+  # AppImage built on Ubuntu 22.04 (glibc 2.35) with Qt from aqtinstall, so
+  # it runs on older distributions than the distro Qt would allow.
+  appimage:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Cache Qt 6.8.3
+        id: qt-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Qt/6.8.3
+          key: qt-6.8.3-linux_gcc_64-${{ runner.os }}-ubuntu-22.04
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential cmake file curl python3-pip \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-x11-0 libxkbcommon-dev \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 \
+            libxcb-xkb1 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libfontconfig1 libdbus-1-3 \
+            python3-dev liblua5.4-dev libhunspell-dev libsecret-1-dev
+
+      - name: Install Qt6 via aqtinstall
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: |
+          pip3 install aqtinstall
+          aqt install-qt linux desktop 6.8.3 linux_gcc_64 --outputdir "$HOME/Qt"
+
+      - name: Export Qt paths
+        run: |
+          echo "$HOME/Qt/6.8.3/gcc_64/bin" >> "$GITHUB_PATH"
+          echo "CMAKE_PREFIX_PATH=$HOME/Qt/6.8.3/gcc_64" >> "$GITHUB_ENV"
+          echo "QMAKE=$HOME/Qt/6.8.3/gcc_64/bin/qmake" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$HOME/Qt/6.8.3/gcc_64/lib" >> "$GITHUB_ENV"
+
+      # Ubuntu 22.04 has no Qt 6 QtKeychain package.
+      - name: Build QtKeychain (against aqt Qt)
+        run: |
+          git clone --depth 1 --branch 0.17.0 \
+            https://github.com/frankosterfeld/qtkeychain.git "$RUNNER_TEMP/qtkeychain-src"
+          cmake -S "$RUNNER_TEMP/qtkeychain-src" -B "$RUNNER_TEMP/qtkeychain-build" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_WITH_QT6=ON \
+            -DBUILD_TRANSLATIONS=OFF -DBUILD_TEST_APPLICATION=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/qtkeychain"
+          cmake --build "$RUNNER_TEMP/qtkeychain-build" --parallel $(nproc)
+          cmake --install "$RUNNER_TEMP/qtkeychain-build"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qtkeychain;$CMAKE_PREFIX_PATH" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/qtkeychain/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+
+      - name: Build AppImage
+        env:
+          NUCHAT_APPIMAGE_CMAKE_ARGS: -DNUCHAT_REQUIRE_KEYCHAIN=ON
+        run: packaging/appimage/build-appimage.sh dist
+
+      - name: Start headless
+        run: |
+          set -euo pipefail
+          ls -l dist
+          rc=0
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen XDG_CONFIG_HOME="$RUNNER_TEMP/cfg" \
+            timeout 15 ./dist/NUchat-*-x86_64.AppImage || rc=$?
+          test "$rc" -eq 124
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nuchat-appimage
+          path: dist/NUchat-*-x86_64.AppImage
+          if-no-files-found: error
+
+  # Flatpak bundle (KDE runtime from Flathub). Optional: a failure here does
+  # not fail the workflow, and the release skips the .flatpak.
+  flatpak:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y flatpak flatpak-builder appstream
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Validate metadata
+        run: |
+          appstreamcli validate --no-net packaging/linux/dev.nuchat.NUchat.metainfo.xml
+          desktop-file-validate resources/nuchat.desktop || true
+
+      - name: Build
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+            --force-clean --repo=build-flatpak/repo build-flatpak/app \
+            packaging/flatpak/dev.nuchat.NUchat.yml
+          version="$(sed -n 's/^project(NUchat VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          mkdir -p dist
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            build-flatpak/repo "dist/NUchat-${version}-x86_64.flatpak" dev.nuchat.NUchat
+
+      - name: Upload Flatpak
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nuchat-flatpak
+          path: dist/NUchat-*-x86_64.flatpak
+          if-no-files-found: error

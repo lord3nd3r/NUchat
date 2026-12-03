@@ -94,6 +94,10 @@ add_subdirectory(tests)
 
 # Desktop file and icon (Linux / freedesktop platforms only)
 if(UNIX AND NOT APPLE)
+    # Directories created by install (and in the .deb) are 0755.
+    set(CMAKE_INSTALL_DEFAULT_DIRECTORY_PERMISSIONS
+        OWNER_READ OWNER_WRITE OWNER_EXECUTE
+        GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
     install(FILES resources/nuchat.desktop
             DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications)
     
@@ -127,8 +131,43 @@ if(UNIX AND NOT APPLE)
             DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/512x512/apps
             RENAME nuchat.png)
     
-    # Update icon cache after installation
-    install(CODE "execute_process(COMMAND gtk-update-icon-cache -f -t ${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor ERROR_QUIET)")
+    # AppStream metadata (software centers, Flatpak)
+    install(FILES packaging/linux/dev.nuchat.NUchat.metainfo.xml
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/metainfo)
+
+    # Update the icon cache after a direct install. Skipped when staging
+    # (DESTDIR, CPack, AppImage, Flatpak): package managers do it themselves.
+    install(CODE "
+        if(NOT DEFINED ENV{DESTDIR} AND NOT CMAKE_INSTALL_PREFIX MATCHES \"_CPack_Packages\")
+            execute_process(COMMAND gtk-update-icon-cache -f -t \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor\" ERROR_QUIET OUTPUT_QUIET)
+        endif()
+    ")
+endif()
+
+# Man page and Debian package documentation (copyright, changelog) on Linux.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(FILES packaging/debian/copyright
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nuchat)
+    find_program(NUCHAT_GZIP gzip)
+    if(NUCHAT_GZIP)
+        string(TIMESTAMP NUCHAT_DEB_DATE "%a, %d %b %Y %H:%M:%S +0000" UTC)
+        file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/packaging)
+        configure_file(packaging/debian/changelog.in
+                       ${CMAKE_BINARY_DIR}/packaging/changelog @ONLY)
+        configure_file(packaging/linux/nuchat.1
+                       ${CMAKE_BINARY_DIR}/packaging/nuchat.1 COPYONLY)
+        execute_process(
+            COMMAND ${NUCHAT_GZIP} -9nf
+                    ${CMAKE_BINARY_DIR}/packaging/changelog
+                    ${CMAKE_BINARY_DIR}/packaging/nuchat.1
+            RESULT_VARIABLE _nuchat_gzip_rc)
+        if(_nuchat_gzip_rc EQUAL 0)
+            install(FILES ${CMAKE_BINARY_DIR}/packaging/changelog.gz
+                    DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/nuchat)
+            install(FILES ${CMAKE_BINARY_DIR}/packaging/nuchat.1.gz
+                    DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+        endif()
+    endif()
 endif()
 
 # macOS app bundle
@@ -276,6 +315,42 @@ if(WIN32)
     set(CPACK_NSIS_MUI_FINISHPAGE_RUN "nuchat.exe")
     set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/lord3nd3r/NUchat")
     set(CPACK_PACKAGE_FILE_NAME "NUchat_${PROJECT_VERSION}_Windows_x64")
+endif()
+
+# Linux: `cpack -G DEB` builds nuchat-<version>-<arch>.deb. Configure with
+# -DCMAKE_INSTALL_PREFIX=/usr so the baked script path matches the package.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(CPACK_GENERATOR "DEB")
+    set(CPACK_STRIP_FILES ON)
+    set(CPACK_PACKAGE_CONTACT "lord3nd3r <lord3nd3r@gmail.com>")
+    set(CPACK_DEBIAN_PACKAGE_NAME "nuchat")
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "lord3nd3r <lord3nd3r@gmail.com>")
+    set(CPACK_DEBIAN_PACKAGE_SECTION "net")
+    set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
+    set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/lord3nd3r/NUchat")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Open-source IRC client")
+    set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "NUchat is a cross-platform IRC client built with Qt 6 and QML, with the
+feel of HexChat: multiple networks, SSL/TLS, SASL, IRCv3, DCC, logging,
+spell checking, themes, and Python, Lua and JavaScript scripting.")
+    # Shared libraries (Qt, Lua, Python, Hunspell, QtKeychain) come from
+    # dpkg-shlibdeps; the QML modules and platform plugins are loaded at
+    # run time, so they are listed here.
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS
+        "qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-dialogs, qml6-module-qtqml-workerscript, qml6-module-qt-labs-folderlistmodel, qt6-qpa-plugins")
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, hunspell-en-us | hunspell-dictionary")
+    find_program(NUCHAT_DPKG dpkg)
+    set(_nuchat_deb_arch "amd64")
+    if(NUCHAT_DPKG)
+        execute_process(COMMAND ${NUCHAT_DPKG} --print-architecture
+                        OUTPUT_VARIABLE _nuchat_deb_arch_out
+                        OUTPUT_STRIP_TRAILING_WHITESPACE
+                        RESULT_VARIABLE _nuchat_dpkg_rc)
+        if(_nuchat_dpkg_rc EQUAL 0 AND _nuchat_deb_arch_out)
+            set(_nuchat_deb_arch "${_nuchat_deb_arch_out}")
+        endif()
+    endif()
+    set(CPACK_DEBIAN_FILE_NAME "nuchat-${PROJECT_VERSION}-${_nuchat_deb_arch}.deb")
 endif()
 
 include(CPack)

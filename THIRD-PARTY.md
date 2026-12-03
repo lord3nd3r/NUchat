@@ -42,7 +42,14 @@ These are not linked into `nuchat`.
 | CMake | Build system | BSD 3-Clause. |
 | NSIS | Windows installer generator in CI | NSIS license (zlib-like, with additional terms for some compression libraries). |
 | aqtinstall | Downloads Qt in the Windows and macOS workflows | MIT. |
+| CPack DEB generator, `dpkg-shlibdeps`, lintian | Build and check the `.deb` | CPack is part of CMake (BSD 3-Clause); dpkg and lintian are GPL-2.0-or-later. |
+| linuxdeploy, linuxdeploy-plugin-qt, appimagetool | Build the AppImage (downloaded at build time) | MIT. The AppImage runtime they embed is MIT. |
+| flatpak-builder, KDE Flatpak runtime (`org.kde.Platform` 6.10) | Build the Flatpak bundle | flatpak-builder is LGPL-2.1-or-later. The runtime is a collection of free software under its components' licenses and is installed from Flathub, not bundled. |
 | GitHub Actions (`actions/checkout`, `actions/cache`, `actions/setup-python`, `actions/upload-artifact`, `jurplel/install-qt-action`, `vmactions/freebsd-vm`) | CI only | Each action has its own license. Workflows pin them by commit SHA. |
+
+### Libraries inside the Linux packages
+
+The `.deb` bundles nothing: Qt, Python, Lua, Hunspell and QtKeychain come from the distribution. The AppImage bundles Qt 6.8.3 (LGPL-3.0), QtKeychain (BSD 3-Clause), Hunspell, Lua, libpython and the other shared libraries linuxdeploy copies in (each under its own license; glibc and the other libraries on the AppImage exclude list come from the host). The Flatpak builds Lua 5.4 (MIT) and QtKeychain 0.17.0 (BSD 3-Clause) from source and uses Qt, Python and Hunspell from the KDE runtime.
 
 ## Themes
 

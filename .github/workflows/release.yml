@@ -121,6 +121,37 @@ jobs:
               print(f"{name}: {names[0]} mode {mode:o} ({os.path.getsize(path)} bytes)")
           PY
 
+      # Linux packages are attached as they are, next to the zips. The .deb
+      # and AppImage are required; the Flatpak bundle is optional.
+      - name: Collect Linux packages
+        run: |
+          set -euo pipefail
+          mkdir -p packages
+          shopt -s nullglob
+          debs=(artifacts/nuchat-deb/nuchat-*.deb)
+          appimages=(artifacts/nuchat-appimage/NUchat-*-x86_64.AppImage)
+          flatpaks=(artifacts/nuchat-flatpak/NUchat-*-x86_64.flatpak)
+          if [ "${#debs[@]}" -ne 1 ] || [ "${#appimages[@]}" -ne 1 ]; then
+            echo "expected one .deb and one AppImage" >&2
+            find artifacts -print >&2 || true
+            exit 1
+          fi
+          cp "${debs[0]}" "${appimages[0]}" packages/
+          chmod 755 packages/*.AppImage
+          if [ "${#flatpaks[@]}" -eq 1 ]; then
+            cp "${flatpaks[0]}" packages/
+          else
+            echo "no Flatpak bundle; skipping it"
+          fi
+          ls -l packages
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-packages
+          path: packages/*
+          if-no-files-found: error
+
       - name: Upload packaged assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -141,6 +172,12 @@ jobs:
         with:
           name: release-zips
           path: dist
+
+      - name: Download Linux packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-packages
+          path: packages
 
       - name: Upload assets to the GitHub release
         env:
@@ -184,5 +221,6 @@ jobs:
             dist/nuchat-freebsd.zip \
             dist/nuchat-macos.zip \
             dist/nuchat-windows-installer.zip \
+            packages/* \
             --clobber
           gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'

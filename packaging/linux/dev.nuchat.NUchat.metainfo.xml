@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.nuchat.NUchat</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>NUchat</name>
+  <summary>Open-source IRC client</summary>
+  <developer id="io.github.lord3nd3r">
+    <name>lord3nd3r</name>
+  </developer>
+  <description>
+    <p>
+      NUchat is a cross-platform IRC client written in C++ with Qt 6 and QML,
+      with the feel of HexChat.
+    </p>
+    <ul>
+      <li>Multiple networks and channels, with SSL/TLS and SASL (PLAIN, EXTERNAL, SCRAM-SHA-256)</li>
+      <li>IRCv3 capabilities, notify list, DCC SEND and DCC CHAT</li>
+      <li>Per-network text encoding, logging and spell checking</li>
+      <li>Python, Lua and JavaScript scripts, and C++ plugins</li>
+      <li>Themes, and import of HexChat settings</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">nuchat.desktop</launchable>
+  <url type="homepage">https://github.com/lord3nd3r/NUchat</url>
+  <url type="bugtracker">https://github.com/lord3nd3r/NUchat/issues</url>
+  <url type="vcs-browser">https://github.com/lord3nd3r/NUchat</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The main window with channels, chat and the nick list</caption>
+      <image>https://raw.githubusercontent.com/lord3nd3r/NUchat/main/docs/screenshot.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Network</category>
+    <category>Chat</category>
+    <category>IRCClient</category>
+  </categories>
+  <keywords>
+    <keyword>irc</keyword>
+    <keyword>chat</keyword>
+  </keywords>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <provides>
+    <binary>nuchat</binary>
+  </provides>
+  <releases>
+    <release version="1.8.0" date="2026-12-02">
+      <url type="details">https://github.com/lord3nd3r/NUchat/releases/tag/v1.8.0</url>
+    </release>
+  </releases>
+</component>

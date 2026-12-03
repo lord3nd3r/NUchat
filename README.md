@@ -122,7 +122,9 @@ On Make and Ninja, omitting `-DCMAKE_BUILD_TYPE` also selects Release. Pass `Deb
 sudo make install
 ```
 
-Uses GNUInstallDirs — installs binary, desktop file, icon, and plugin/script directories. Uninstall with `sudo make uninstall`.
+Uses GNUInstallDirs — installs binary, desktop file, icon, AppStream metadata, man page, and plugin/script directories. Uninstall with `sudo make uninstall`.
+
+To build the `.deb`, AppImage or Flatpak yourself, see [Building the Linux packages locally](docs/RELEASING.md#building-the-linux-packages-locally).
 
 ### Nix / NixOS
 
@@ -161,11 +163,12 @@ The flake builds NUchat 1.8.0 with Qt 6, Lua, Python, Hunspell, and QtKeychain, 
 | Windows (`windows-2022`) | Qt 6.5.3 via aqtinstall | `ctest -C Release` |
 | macOS (`macos-15`) | Qt 6.8.3 via aqtinstall | `ctest` |
 | FreeBSD (VM on `ubuntu-latest`) | pkg Qt 6 (`qt6-base`, `qt6-declarative`) | `ctest` |
-| Release (published release or `v*` tag) | The four platform jobs above | Same `ctest` runs, then uploads the four zip assets |
+| Linux packages (`deb`, `appimage`, `flatpak` jobs in the Linux workflow) | Distro Qt on `ubuntu-24.04`; Qt 6.8.3 via aqtinstall on `ubuntu-22.04` for the AppImage; KDE 6.10 runtime for the Flatpak | The `.deb` is installed with apt and the AppImage is started headless (`QT_QPA_PLATFORM=offscreen`). The Flatpak job may fail without failing the workflow. |
+| Release (published release or `v*` tag) | The platform jobs above | Same `ctest` runs, then uploads the four zip assets and the Linux packages |
 
 Windows stays on Qt 6.5.3 and `windows-2022` because newer MSVC standard-library headers removed an API that Qt 6.5.3 still uses. macOS stays on Qt 6.8.3 because that release's OpenGL find-module still references the AGL framework, which the Xcode 26 SDK removed.
 
-Publishing a GitHub Release, or pushing a `v*` tag for a release that already exists, runs the Release workflow. It reuses the Linux, FreeBSD, macOS, and Windows jobs and uploads `nuchat-linux.zip`, `nuchat-freebsd.zip`, `nuchat-macos.zip`, and `nuchat-windows-installer.zip`. See [Releasing](docs/RELEASING.md).
+Publishing a GitHub Release, or pushing a `v*` tag for a release that already exists, runs the Release workflow. It reuses the Linux, FreeBSD, macOS, and Windows jobs and uploads `nuchat-linux.zip`, `nuchat-freebsd.zip`, `nuchat-macos.zip`, and `nuchat-windows-installer.zip`, plus the `.deb`, the AppImage and (when it builds) the Flatpak bundle. See [Releasing](docs/RELEASING.md).
 
 ---
 

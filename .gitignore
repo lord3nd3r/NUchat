@@ -57,3 +57,10 @@ binary/
 # Nix
 result
 result-*
+
+# Packaging build trees and local package output
+build-deb/
+build-appimage/
+build-flatpak/
+.flatpak-builder/
+dist-test/

@@ -1,0 +1,79 @@
+# Flatpak manifest for NUchat.
+#
+#   flatpak-builder --user --install-deps-from=flathub --force-clean \
+#       --repo=build-flatpak/repo build-flatpak/app packaging/flatpak/dev.nuchat.NUchat.yml
+#   flatpak build-bundle build-flatpak/repo NUchat-x86_64.flatpak dev.nuchat.NUchat
+#
+# The KDE runtime provides Qt 6 (with QML), Python 3 and Hunspell. Lua and
+# QtKeychain are built here.
+id: dev.nuchat.NUchat
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+command: nuchat
+rename-desktop-file: nuchat.desktop
+rename-icon: nuchat
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Desktop notifications and the system tray icon
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Passwords in the OS keychain (Secret Service or KWallet)
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.kwalletd5
+  - --talk-name=org.kde.kwalletd6
+  # DCC downloads
+  - --filesystem=xdg-download
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /lib/cmake
+  - /share/man
+  - '*.a'
+modules:
+  - name: lua
+    buildsystem: simple
+    build-commands:
+      - make linux MYCFLAGS=-fPIC -j${FLATPAK_BUILDER_N_JOBS}
+      - make install INSTALL_TOP=${FLATPAK_DEST}
+    sources:
+      - type: archive
+        url: https://www.lua.org/ftp/lua-5.4.8.tar.gz
+        sha256: 4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae
+    cleanup:
+      - /bin
+      - /share
+
+  - name: qtkeychain
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_WITH_QT6=ON
+      - -DBUILD_TRANSLATIONS=OFF
+      - -DBUILD_TEST_APPLICATION=OFF
+    sources:
+      - type: git
+        url: https://github.com/frankosterfeld/qtkeychain.git
+        tag: 0.17.0
+        commit: 875f77d9f61bd97fd84cca47ce3bc71186dfbd09
+
+  - name: nuchat
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DNUCHAT_REQUIRE_KEYCHAIN=ON
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - build
+          - build-release
+          - build-deb
+          - build-appimage
+          - build-flatpak
+          - dist-test
+          - .flatpak-builder

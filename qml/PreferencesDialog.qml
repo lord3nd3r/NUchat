@@ -128,7 +128,6 @@ Dialog {
         txtBrowserCmd.text          = appSettings.value("url/browserCmd", "xdg-open %s")
 
         // Advanced (tab 16)
-        cboEncoding.currentIndex    = 0
         chkIdentifyFirst.checked    = boolSetting("adv/identifyFirst", true)
         chkIPv6.checked             = boolSetting("adv/ipv6", false)
         chkCAP.checked              = boolSetting("adv/capNegotiation", true)
@@ -1252,17 +1251,7 @@ Dialog {
                     anchors.margins: 16
 
                     Text { text: "Advanced"; color: "#ddd"; font.pixelSize: 16; font.bold: true }
-                    Text { text: "Messages are UTF-8. Encoding, IPv6, identify-before-join, and turning CAP off are not available. CAP negotiation stays on."; color: "#888"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    RowLayout {
-                        spacing: 8
-                        enabled: false
-                        Text { text: "Encoding:"; color: "#666"; font.pixelSize: 12 }
-                        ComboBox {
-                            id: cboEncoding
-                            model: ["UTF-8"]
-                            Layout.preferredWidth: 220
-                        }
-                    }
+                    Text { text: "The text encoding is set for each network in the Network List (Encoding), or for the current connection with /CHARSET. IPv6, identify-before-join, and turning CAP off are not available. CAP negotiation stays on."; color: "#888"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     CheckBox { id: chkIdentifyFirst; text: "Identify to services before joining channels (not available)"
                         enabled: false
                         contentItem: Text { text: parent.text; color: "#666"; font.pixelSize: 12; leftPadding: 22 } }

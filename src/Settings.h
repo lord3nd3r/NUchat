@@ -16,6 +16,9 @@ public:
     Q_INVOKABLE void remove(const QString &key);
     Q_INVOKABLE void sync();
     Q_INVOKABLE QString configPath() const;
+    // The "encoding" field of a saved network (matched by name, then by
+    // server host); empty when not set. Reads no secrets.
+    QString networkEncoding(const QString &network, const QString &host = QString()) const;
     // All child keys inside a settings group (e.g. "aliases")
     QStringList allKeysIn(const QString &group) const;
 

@@ -4,6 +4,7 @@
 #include "IrcConnection.h"
 #include "IrcIdentity.h"
 #include "SaslScram.h"
+#include "IrcCodec.h"
 #include "MessageModel.h"
 #include "ServerChannelModel.h"
 #include "SpellDict.h"
@@ -392,6 +393,67 @@ private:
   }
 
 private slots:
+  // ── Text encoding ──
+  void testIrcCodecDecodeWithFallback() {
+    // Valid UTF-8 is UTF-8 on any network.
+    const QByteArray utf8 = QString::fromUtf8("caf\u00e9 \u20ac").toUtf8();
+    QCOMPARE(IrcCodec::decode(utf8, "UTF-8"), QString::fromUtf8("caf\u00e9 \u20ac"));
+    QCOMPARE(IrcCodec::decode(utf8, "ISO-8859-1"), QString::fromUtf8("caf\u00e9 \u20ac"));
+    // Invalid UTF-8 on a UTF-8 network: windows-1252 (0x80 is the euro sign).
+    QCOMPARE(IrcCodec::decode(QByteArray("caf\xe9 \x80"), "UTF-8"),
+             QString::fromUtf8("caf\u00e9 \u20ac"));
+    // On a legacy network: that charset.
+    QCOMPARE(IrcCodec::decode(QByteArray("caf\xe9"), "ISO-8859-15"), QString::fromUtf8("caf\u00e9"));
+    QCOMPARE(IrcCodec::decode(QByteArray("\xa4"), "ISO-8859-15"), QString::fromUtf8("\u20ac"));
+    QCOMPARE(IrcCodec::decode(QByteArray("\xe9"), "ISO-8859-1"), QString::fromUtf8("\u00e9"));
+    if (!IrcCodec::canonicalName("KOI8-R").isEmpty())
+      QCOMPARE(IrcCodec::decode(QByteArray("\xf0\xd2\xc9\xd7\xc5\xd4"), "KOI8-R"),
+               QString::fromUtf8("\u041f\u0440\u0438\u0432\u0435\u0442"));
+  }
+
+  void testIrcCodecEncodeAndNames() {
+    QCOMPARE(IrcCodec::encode(QString::fromUtf8("caf\u00e9"), "UTF-8"), QByteArray("caf\xc3\xa9"));
+    QCOMPARE(IrcCodec::encode(QString::fromUtf8("caf\u00e9"), "ISO-8859-1"), QByteArray("caf\xe9"));
+    QCOMPARE(IrcCodec::encode(QString::fromUtf8("\u20ac5"), "windows-1252"), QByteArray("\x80" "5"));
+    QCOMPARE(IrcCodec::canonicalName("utf8"), QString("UTF-8"));
+    QCOMPARE(IrcCodec::canonicalName(""), QString("UTF-8"));
+    QCOMPARE(IrcCodec::canonicalName("latin1"), QString("ISO-8859-1"));
+    QCOMPARE(IrcCodec::canonicalName("cp1252"), QString("windows-1252"));
+    QVERIFY(IrcCodec::canonicalName("no-such-charset-xyz").isEmpty());
+    const QStringList offered = IrcCodec::offeredCharsets();
+    QCOMPARE(offered.first(), QString("UTF-8"));
+    QVERIFY(offered.contains("windows-1252"));
+    QVERIFY(offered.contains("ISO-8859-1"));
+    for (const QString &c : offered)
+      QCOMPARE(IrcCodec::canonicalName(c), c);
+  }
+
+  // A connection reads and writes in its network's charset.
+  void testConnectionUsesNetworkCharset() {
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    IrcConnectionTestable conn;
+    conn.setNickname("Alice");
+    conn.setEncoding("latin1");
+    QCOMPARE(conn.encoding(), QString("ISO-8859-1"));
+    QSignalSpy msgs(&conn, &IrcConnection::privmsgReceived);
+    conn.connectToServer("127.0.0.1", server.serverPort(), false);
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+    QTcpSocket *peer = server.nextPendingConnection();
+    QByteArray rx;
+    QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.contains("CAP LS")), 5000);
+    peer->write(":bob!b@h PRIVMSG #c :caf\xe9\r\n");
+    peer->write(":bob!b@h PRIVMSG #c :caf\xc3\xa9 utf8\r\n");
+    QTRY_COMPARE_WITH_TIMEOUT(msgs.count(), 2, 5000);
+    QCOMPARE(msgs.at(0).at(2).toString(), QString::fromUtf8("caf\u00e9"));
+    QCOMPARE(msgs.at(1).at(2).toString(), QString::fromUtf8("caf\u00e9 utf8"));
+    conn.sendRaw(QString::fromUtf8("PRIVMSG #c :na\u00efve"));
+    QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.contains("PRIVMSG #c :na\xefve\r\n")), 5000);
+    conn.setEncoding("bogus-charset");
+    QCOMPARE(conn.encoding(), QString("UTF-8"));
+    conn.disconnectFromServer();
+  }
+
   // ── SASL SCRAM-SHA-256 (RFC 7677 section 3 test vector) ──
   void testScramRfc7677Vector() {
     ScramSha256 scram(QStringLiteral("user"), QStringLiteral("pencil"),

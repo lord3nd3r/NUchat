@@ -147,6 +147,9 @@ public:
   // Connected networks plus networks that have their own entries.
   Q_INVOKABLE QStringList notifyNetworkNames() const;
 
+  // Charsets the Network List offers (UTF-8 first).
+  Q_INVOKABLE QStringList supportedEncodings() const;
+
   // ── Away log ──
   Q_INVOKABLE QVariantList awayLog() const;
 

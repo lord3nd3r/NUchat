@@ -32,7 +32,7 @@ Dialog {
                 serverPass: item.serverPass, isZnc: item.isZnc,
                 zncUser: item.zncUser, zncPass: item.zncPass, zncNetwork: item.zncNetwork,
                 autojoin: item.autojoin, perform: item.perform,
-                secretId: item.secretId || ""
+                secretId: item.secretId || "", encoding: item.encoding || "UTF-8"
             })
         }
         appSettings.setValue("networks/list", JSON.stringify(arr))
@@ -78,7 +78,7 @@ Dialog {
                     serverPass: n.serverPass || "", isZnc: !!n.isZnc,
                     zncUser: n.zncUser || "", zncPass: n.zncPass || "", zncNetwork: n.zncNetwork || "",
                     autojoin: n.autojoin || "", perform: n.perform || "",
-                    secretId: n.secretId || ""
+                    secretId: n.secretId || "", encoding: n.encoding || "UTF-8"
                 })
             }
             // Force bindings to update by resetting currentIndex
@@ -130,16 +130,16 @@ Dialog {
                     clip: true
                     model: ListModel {
                         id: networkModel
-                        ListElement { network: "Libera.Chat"; server: "irc.libera.chat"; port: 6697; ssl: true; saslMethod: "PLAIN"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "OFTC"; server: "irc.oftc.net"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "EFnet"; server: "irc.efnet.org"; port: 6667; ssl: false; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "DALnet"; server: "irc.dal.net"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "Undernet"; server: "irc.undernet.org"; port: 6667; ssl: false; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "Rizon"; server: "irc.rizon.net"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "IRCnet"; server: "open.ircnet.net"; port: 6667; ssl: false; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "QuakeNet"; server: "irc.quakenet.org"; port: 6667; ssl: false; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "Snoonet"; server: "irc.snoonet.org"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
-                        ListElement { network: "freenode (legacy)"; server: "chat.freenode.net"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: "" }
+                        ListElement { network: "Libera.Chat"; server: "irc.libera.chat"; port: 6697; ssl: true; saslMethod: "PLAIN"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "OFTC"; server: "irc.oftc.net"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "EFnet"; server: "irc.efnet.org"; port: 6667; ssl: false; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "DALnet"; server: "irc.dal.net"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "Undernet"; server: "irc.undernet.org"; port: 6667; ssl: false; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "Rizon"; server: "irc.rizon.net"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "IRCnet"; server: "open.ircnet.net"; port: 6667; ssl: false; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "QuakeNet"; server: "irc.quakenet.org"; port: 6667; ssl: false; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "Snoonet"; server: "irc.snoonet.org"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
+                        ListElement { network: "freenode (legacy)"; server: "chat.freenode.net"; port: 6697; ssl: true; saslMethod: "None"; saslUser: ""; saslPass: ""; nickServCmd: ""; nickServPass: ""; useGlobalNick: true; customNick: ""; customUser: ""; customReal: ""; serverPass: ""; isZnc: false; zncUser: ""; zncPass: ""; zncNetwork: ""; autojoin: ""; perform: ""; secretId: ""; encoding: "UTF-8" }
                     }
                     currentIndex: 0
 
@@ -320,6 +320,21 @@ Dialog {
                     background: Rectangle { color: "#333"; border.color: "#555"; radius: 2 }
                 }
 
+                Text { text: "Encoding:"; color: "#ccc"; font.pixelSize: 12 }
+                ComboBox {
+                    id: editEncoding; Layout.columnSpan: 3; Layout.preferredWidth: 200
+                    model: ircManager.supportedEncodings()
+                    currentIndex: {
+                        if (networkList.currentIndex < 0) return 0
+                        var e = networkModel.get(networkList.currentIndex).encoding || "UTF-8"
+                        var idx = model.indexOf(e)
+                        return idx >= 0 ? idx : 0
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: "Charset for this network. Text that is valid UTF-8 is always read as UTF-8; other text is read in this charset (windows-1252 for UTF-8). What you send uses this charset."
+                }
+
                 Text { text: "SASL:"; color: "#ccc"; font.pixelSize: 12 }
                 ComboBox {
                     id: editSasl; Layout.columnSpan: 3; Layout.preferredWidth: 200
@@ -471,7 +486,7 @@ Dialog {
             Button {
                 text: "Add Network"
                 onClicked: {
-                    networkModel.append({network: "New Network", server: "irc.example.com", port: 6697, ssl: true, saslMethod: "None", saslUser: "", saslPass: "", nickServCmd: appSettings.value("auth/nickservCmd", "") || "", nickServPass: "", useGlobalNick: true, customNick: "", customUser: "", customReal: "", serverPass: "", isZnc: false, zncUser: "", zncPass: "", zncNetwork: "", autojoin: "", perform: "", secretId: ""})
+                    networkModel.append({network: "New Network", server: "irc.example.com", port: 6697, ssl: true, saslMethod: "None", saslUser: "", saslPass: "", nickServCmd: appSettings.value("auth/nickservCmd", "") || "", nickServPass: "", useGlobalNick: true, customNick: "", customUser: "", customReal: "", serverPass: "", isZnc: false, zncUser: "", zncPass: "", zncNetwork: "", autojoin: "", perform: "", secretId: "", encoding: "UTF-8"})
                     networkList.currentIndex = networkModel.count - 1
                     dlg.saveNetworks()
                 }
@@ -510,6 +525,7 @@ Dialog {
                         networkModel.setProperty(i, "customUser", editCustomUser.text)
                         networkModel.setProperty(i, "customReal", editCustomReal.text)
                         networkModel.setProperty(i, "autojoin", editAutojoin.text)
+                        networkModel.setProperty(i, "encoding", editEncoding.currentText)
                         dlg.saveNetworks()
                     }
                 }

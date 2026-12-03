@@ -24,6 +24,7 @@ set(CORE_SRC
     ImageDownloader.cpp
     NetSafety.cpp
     SaslScram.cpp
+    IrcCodec.cpp
 )
 
 set(CORE_HEADERS
@@ -49,6 +50,7 @@ set(CORE_HEADERS
     ImageDownloader.h
     NetSafety.h
     SaslScram.h
+    IrcCodec.h
 )
 
 include(FindPkgConfig)

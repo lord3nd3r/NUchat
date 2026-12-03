@@ -1,5 +1,6 @@
 #include "Settings.h"
 #include "SecretStore.h"
+#include "IrcCodec.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -75,6 +76,25 @@ QStringList Settings::allKeysIn(const QString &group) const
     QStringList keys = s.childKeys();
     s.endGroup();
     return keys;
+}
+
+QString Settings::networkEncoding(const QString &network, const QString &host) const
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(
+        settings.value(QStringLiteral("networks/list")).toString().toUtf8());
+    if (!doc.isArray())
+        return QString();
+    QString byHost;
+    for (const QJsonValue &v : doc.array()) {
+        const QJsonObject o = v.toObject();
+        const QString enc = o.value(QStringLiteral("encoding")).toString();
+        if (o.value(QStringLiteral("network")).toString().compare(network, Qt::CaseInsensitive) == 0)
+            return enc;
+        if (!host.isEmpty() && byHost.isEmpty() &&
+            o.value(QStringLiteral("server")).toString().compare(host, Qt::CaseInsensitive) == 0)
+            byHost = enc;
+    }
+    return byHost;
 }
 
 QString Settings::configPath() const
@@ -505,6 +525,7 @@ QVariantList Settings::parseHexChatServlist(const QString &path)
         if (!current.contains("serverPass")) current["serverPass"]   = QString();
         if (!current.contains("autojoin"))   current["autojoin"]     = QString();
         if (!current.contains("perform"))    current["perform"]      = QString();
+        if (!current.contains("encoding"))   current["encoding"]     = QString("UTF-8");
         current["isZnc"]     = false;
         current["zncUser"]   = QString();
         current["zncPass"]   = QString();
@@ -554,6 +575,11 @@ QVariantList Settings::parseHexChatServlist(const QString &path)
                 firstSsl  = false;
                 firstPort = 6667;
             }
+        } else if (key == "E") {
+            // HexChat charset, e.g. "UTF-8 (Unicode)" or "CP1252 (Windows-1252)"
+            const QString cs = IrcCodec::canonicalName(val.section(' ', 0, 0));
+            if (!cs.isEmpty())
+                current["encoding"] = cs;
         } else if (key == "P") {
             current["serverPass"] = val;
         } else if (key == "I") {

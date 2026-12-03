@@ -73,6 +73,12 @@ public:
     bool isConnected() const { return m_registered; }
     const IrcSupport &support() const { return m_support; }
 
+    // Text encoding (see IrcCodec): "UTF-8" by default. Incoming valid
+    // UTF-8 is always read as UTF-8; other bytes use this charset (or
+    // windows-1252 on a UTF-8 network). Outgoing lines use this charset.
+    void setEncoding(const QString &charset);
+    QString encoding() const { return m_encoding; }
+
     // IRCv3 capabilities the server acknowledged (lower case), e.g.
     // "echo-message". Cleared on each new connection.
     bool capEnabled(const QString &cap) const { return m_enabledCaps.contains(cap.toLower()); }
@@ -174,6 +180,7 @@ private:
     QByteArray m_readBuffer;
 
     // SASL authentication state
+    QString m_encoding = QStringLiteral("UTF-8");
     QString m_saslMethod;   // "None", "PLAIN", "EXTERNAL", "SCRAM-SHA-256"
     QString m_saslUser;
     QString m_saslPass;

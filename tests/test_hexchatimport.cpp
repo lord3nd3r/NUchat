@@ -34,11 +34,14 @@ private slots:
                 << "C=/msg NickServ IDENTIFY hunter2\n"
                 << "\n"
                 << "N=PlainNet\n"
-                << "S=irc.plain.org\n";
+                << "S=irc.plain.org\n"
+                << "N=OldNet\n"
+                << "E=CP1252 (Windows-1252)\n"
+                << "S=irc.old.org\n";
         }
 
         QVariantList nets = Settings::parseHexChatServlist(path);
-        QCOMPARE(nets.size(), 2);
+        QCOMPARE(nets.size(), 3);
 
         QVariantMap n1 = nets[0].toMap();
         QCOMPARE(n1["network"].toString(), QString("TestNet"));
@@ -53,6 +56,9 @@ private slots:
         QCOMPARE(n1["serverPass"].toString(), QString("secretpass"));
         QCOMPARE(n1["autojoin"].toString(), QString("#chan1,#chan2"));
         QCOMPARE(n1["perform"].toString(), QString("/msg NickServ IDENTIFY hunter2"));
+        QCOMPARE(n1["encoding"].toString(), QString("UTF-8"));
+        QCOMPARE(nets[2].toMap()["encoding"].toString(), QString("windows-1252"));
+        QCOMPARE(nets[1].toMap()["encoding"].toString(), QString("UTF-8")); // default
 
         QVariantMap n2 = nets[1].toMap();
         QCOMPARE(n2["network"].toString(), QString("PlainNet"));

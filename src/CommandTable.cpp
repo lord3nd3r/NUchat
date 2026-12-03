@@ -6,6 +6,7 @@
 #include "DccManager.h"
 #include "IrcConnection.h"
 #include "IrcIdentity.h"
+#include "IrcCodec.h"
 #include "MessageModel.h"
 #include "Settings.h"
 #include <QPointer>
@@ -556,6 +557,33 @@ void IRCConnectionManager::initCommandTable() {
   // /NOTIFY                       list the notify list and who is online
   // /NOTIFY nick[,nick...] [net]   watch on this network, on net, or * = all
   // /NOTIFY -nick[,nick...] [net]  stop watching
+  // /CHARSET [name] — show or change this connection's text encoding until
+  // it reconnects (the Network List sets it for good).
+  T["CHARSET"] = [this](IrcConnection *conn, const QString &, const QString &args) -> bool {
+    if (!m_msgModel) return true;
+    const QString want = args.trimmed();
+    if (!conn) {
+      m_msgModel->addMessage("error", "Not connected");
+      return true;
+    }
+    if (want.isEmpty()) {
+      m_msgModel->addMessage("system", "Charset for " + m_activeServer + ": " + conn->encoding() +
+                             (IrcCodec::isUtf8(conn->encoding())
+                                  ? QStringLiteral(" (text that is not valid UTF-8 is read as windows-1252)")
+                                  : QStringLiteral(" (valid UTF-8 is still read as UTF-8)")));
+      m_msgModel->addMessage("system", "Available: " + IrcCodec::offeredCharsets().join(", "));
+      return true;
+    }
+    if (IrcCodec::canonicalName(want).isEmpty()) {
+      m_msgModel->addMessage("error", "Unknown charset: " + want);
+      return true;
+    }
+    conn->setEncoding(want);
+    m_msgModel->addMessage("system", "Charset for " + m_activeServer + " is now " + conn->encoding() +
+                           " until reconnect. Set it in the Network List to keep it.");
+    return true;
+  };
+
   T["NOTIFY"] = [this](IrcConnection *, const QString &, const QString &args) -> bool {
     if (!m_settings || !m_msgModel) return true;
     const QStringList words = args.simplified().split(' ', Qt::SkipEmptyParts);

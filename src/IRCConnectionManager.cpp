@@ -4,6 +4,7 @@
 #include "DccManager.h"
 #include "IrcConnection.h"
 #include "IrcIdentity.h"
+#include "IrcCodec.h"
 #include "Logger.h"
 #include "MessageModel.h"
 #include "ServerChannelModel.h"
@@ -196,6 +197,8 @@ void IRCConnectionManager::connectToServer(
     qWarning() << "[Manager]" << proxyErr;
     return;
   }
+  if (m_settings)
+    conn->setEncoding(m_settings->networkEncoding(name, host));
   applyTlsPreferences(conn);
   conn->connectToServer(host, static_cast<quint16>(port), ssl);
 }
@@ -2153,6 +2156,10 @@ bool IRCConnectionManager::ctcpRepliesEnabled() const {
          m_settings->getBool(QStringLiteral("adv/ctcpReplies"), true);
 }
 
+QStringList IRCConnectionManager::supportedEncodings() const {
+  return IrcCodec::offeredCharsets();
+}
+
 // ═══════════════════════════════════════════════════════════════════
 //  WHO on join
 // ═══════════════════════════════════════════════════════════════════
@@ -2675,6 +2682,8 @@ void IRCConnectionManager::attemptReconnect(const QString &host) {
       attemptReconnect(host);
       return;
     }
+    if (m_settings)
+      conn->setEncoding(m_settings->networkEncoding(host, info.host));
     applyTlsPreferences(conn);
     conn->connectToServer(info.host, static_cast<quint16>(info.port), info.ssl);
   });

@@ -18,6 +18,7 @@ A line that starts with `//` is sent as a normal message with one slash removed,
 | `/QUIT` | `/DISCONNECT`, `/BYE` | Disconnect from server |
 | `/AWAY` | | Set away message (no args to unset) |
 | `/BACK` | | Remove away status |
+| `/CHARSET` | | `/CHARSET` shows this connection's text encoding and the ones available. `/CHARSET <name>` (for example `latin1`, `windows-1251`, `KOI8-R`) changes it until the next reconnect. Set Encoding in the Network List to keep it |
 | `/CLEAR` | | Clear message buffer |
 | `/CLOSE` | | Part channel and close tab |
 | `/CYCLE` | `/REJOIN` | Part and rejoin channel |

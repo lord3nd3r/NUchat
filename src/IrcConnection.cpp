@@ -1,5 +1,6 @@
 #include "IrcConnection.h"
 #include "SaslScram.h"
+#include "IrcCodec.h"
 #include "CredentialRedactor.h"
 #include "IrcIdentity.h"
 #include "NetSafety.h"
@@ -127,7 +128,7 @@ void IrcConnection::sendRawImmediate(const QString &line) {
   const QString clean = NetSafety::sanitizeIrcLine(line);
   if (clean.isEmpty())
     return;
-  QByteArray data = clean.toUtf8();
+  QByteArray data = IrcCodec::encode(clean, m_encoding);
   data.append("\r\n");
   m_socket->write(data);
   m_socket->flush();
@@ -163,6 +164,11 @@ void IrcConnection::setUser(const QString &user, const QString &realname) {
 }
 
 void IrcConnection::setPassword(const QString &pass) { m_password = pass; }
+
+void IrcConnection::setEncoding(const QString &charset) {
+  const QString name = IrcCodec::canonicalName(charset);
+  m_encoding = name.isEmpty() ? QString::fromLatin1(IrcCodec::kDefault) : name;
+}
 
 void IrcConnection::setSaslAuth(const QString &method, const QString &user,
                                 const QString &pass) {
@@ -283,7 +289,7 @@ void IrcConnection::onReadyRead() {
     // strip trailing \r
     if (rawLine.endsWith('\r'))
       rawLine.chop(1);
-    QString line = QString::fromUtf8(rawLine);
+    QString line = IrcCodec::decode(rawLine, m_encoding);
     if (!line.isEmpty())
       processLine(line);
   }

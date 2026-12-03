@@ -546,7 +546,7 @@ ApplicationWindow {
             Action { text: "Unignore User";           onTriggered: { if (selectedNick !== "") { ircManager.removeIgnore(selectedNick); msgModel.addMessage("system", "No longer ignoring: " + selectedNick) } } }
             Action { text: "Ignore List...";          onTriggered: ignoreListDialog.open() }
             MenuSeparator {}
-            Action { text: "Notify List...";          onTriggered: msgModel.addMessage("system", "Notify list not yet implemented") }
+            Action { text: "Notify List...";          onTriggered: notifyListDialog.open() }
         }
 
         // ═══ Settings ═══
@@ -2473,6 +2473,7 @@ ApplicationWindow {
     UrlGrabberDialog    { id: urlGrabberDialog }
     AwayLogDialog       { id: awayLogDialog }
     IgnoreListDialog    { id: ignoreListDialog }
+    NotifyListDialog    { id: notifyListDialog; currentServer: root.currentServer }
     SearchDialog        { id: searchDialog }
     BanListDialog       { id: banListDialog }
     ChannelModeDialog   { id: channelModeDialog }

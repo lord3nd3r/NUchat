@@ -28,6 +28,23 @@
 #include <type_traits>
 
 IRCConnectionManager::IRCConnectionManager(QObject *parent) : QObject(parent) {
+  // ── Notify list: ISON poll for servers without MONITOR ──
+  m_isonTimer.setInterval(kIsonIntervalMs);
+  connect(&m_isonTimer, &QTimer::timeout, this, [this]() {
+    for (auto *conn : std::as_const(m_connections)) {
+      if (!conn || !conn->isConnected())
+        continue;
+      auto it = m_notify.find(conn);
+      if (it == m_notify.end() || !it->started) {
+        startNotify(conn); // the server never ended its MOTD
+        continue;
+      }
+      if (!it->useMonitor) {
+        it->isonPending = 0; // an unanswered poll is a minute old: give up on it
+        pollIson(conn);
+      }
+    }
+  });
   // ── Lag meter ── ping every connected server every 30s
   m_lagTimer.setInterval(30000);
   connect(&m_lagTimer, &QTimer::timeout, this, [this]() {
@@ -595,13 +612,11 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
       }
     }
 
-    // ── Notify list: subscribe via IRCv3 MONITOR ──
-    if (m_settings) {
-      QStringList notifyList =
-          m_settings->value("notify/list").toStringList();
-      if (!notifyList.isEmpty())
-        conn->sendRaw("MONITOR + " + notifyList.join(','));
-    }
+    // ── Notify list ── starts at the end of the MOTD (376/422), once
+    // ISUPPORT has said whether the server has MONITOR.
+    m_notify.remove(conn);
+    if (!m_isonTimer.isActive())
+      m_isonTimer.start();
 
     // ── Start lag meter ──
     if (!m_lagTimer.isActive()) m_lagTimer.start();
@@ -622,8 +637,10 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
       attemptReconnect(srv);
     }
 
-    // Clean up lag state for this connection
+    // Clean up lag and notify state for this connection
     m_lagState.remove(conn);
+    if (m_notify.remove(conn))
+      emit notifyListChanged();
 
     // ── Stop lag meter if no live connections left ──
     // (disconnected connections can linger in m_connections until the user
@@ -1186,6 +1203,12 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
 
         if (code == 5)
           publishSupport(srv, conn->support());
+        // End of MOTD / no MOTD: registration is complete, start notify.
+        if (code == 376 || code == 422)
+          startNotify(conn);
+        // RPL_ISON for our own notify poll is consumed silently.
+        if (code == 303 && consumeIsonReply(conn, trailing))
+          return;
 
         // ── WHOIS replies (311–319, 330, 338, 378, 671) ──
         // Accumulate all WHOIS lines into a buffer, then display as a
@@ -1363,23 +1386,41 @@ void IRCConnectionManager::wireConnection(IrcConnection *conn) {
           emit channelListEnd();
         }
 
-        // ── MONITOR notify list: RPL_MONONLINE (730) / RPL_MONOFFLINE (731) ──
+        // ── MONITOR notify list ──
+        // 730 RPL_MONONLINE / 731 RPL_MONOFFLINE: comma-separated targets,
+        // nick!user@host for online ones.
         else if (code == 730 || code == 731) {
-          // trailing: comma-separated nick[!user@host] list
           const QStringList targets = trailing.split(',', Qt::SkipEmptyParts);
           for (const QString &t : targets) {
-            QString nick = t.section('!', 0, 0).trimmed();
-            if (nick.isEmpty()) continue;
-            bool online = (code == 730);
-            QString text = nick + (online
-                ? QStringLiteral(" is online (notify)")
-                : QStringLiteral(" is offline (notify)"));
-            appendToChannel(srv, srv, "system", text);
-            if (m_msgModel && ircSame(m_activeServer, srv))
-              m_msgModel->addMessage("system", text);
-            if (online)
-              emit notifyUser(QStringLiteral("Notify"), text, false, false);
+            const QString nick = t.section('!', 0, 0).trimmed();
+            if (nick.isEmpty())
+              continue;
+            const QString userhost = t.contains('!') ? t.section('!', 1).trimmed() : QString();
+            setNotifyStatus(conn, nick, code == 730, userhost);
           }
+        }
+        // 732 RPL_MONLIST / 733 RPL_ENDOFMONLIST: answer to MONITOR L.
+        else if (code == 732) {
+          m_notify[conn].monList += trailing.split(',', Qt::SkipEmptyParts);
+        } else if (code == 733) {
+          QStringList list = m_notify[conn].monList;
+          m_notify[conn].monList.clear();
+          const QString text = list.isEmpty()
+                                   ? QStringLiteral("Server MONITOR list is empty")
+                                   : QStringLiteral("Server MONITOR list: ") +
+                                         list.join(QStringLiteral(", "));
+          appendToChannel(srv, srv, "system", text);
+          if (m_msgModel && isViewing(srv, srv))
+            m_msgModel->addMessage("system", text);
+        }
+        // 734 ERR_MONLISTFULL: <limit> <targets> :Monitor list is full
+        else if (code == 734) {
+          const QString text =
+              QStringLiteral("Notify: the server's MONITOR list is full (limit %1); not watching %2")
+                  .arg(params.value(0), params.value(1));
+          appendToChannel(srv, srv, "system", text);
+          if (m_msgModel && isViewing(srv, srv))
+            m_msgModel->addMessage("system", text);
         }
 
         // ── RPL_BANLIST (367): <channel> <mask> <setter> <timestamp> ──
@@ -2031,6 +2072,298 @@ bool IRCConnectionManager::isIgnoredFrom(IrcConnection *conn,
 bool IRCConnectionManager::ctcpRepliesEnabled() const {
   return !m_settings ||
          m_settings->getBool(QStringLiteral("adv/ctcpReplies"), true);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  Notify list (MONITOR, or ISON polling when the server lacks it)
+// ═══════════════════════════════════════════════════════════════════
+//
+// Settings: "notify/list" holds nicks watched on every network (it was the
+// only list before per-network entries). "notify/networks" maps a network
+// name to the nicks watched only there.
+
+QStringList IRCConnectionManager::notifyNicksFor(const QString &network) const {
+  QStringList out;
+  if (!m_settings)
+    return out;
+  auto addAll = [&out](const QStringList &nicks) {
+    for (const QString &n : nicks)
+      if (!n.trimmed().isEmpty() && !out.contains(n.trimmed(), Qt::CaseInsensitive))
+        out << n.trimmed();
+  };
+  addAll(m_settings->value("notify/list").toStringList());
+  const QVariantMap per = m_settings->value("notify/networks").toMap();
+  for (auto it = per.cbegin(); it != per.cend(); ++it)
+    if (!network.isEmpty() && ircSame(it.key(), network))
+      addAll(it.value().toStringList());
+  return out;
+}
+
+bool IRCConnectionManager::addNotify(const QString &nick, const QString &network) {
+  const QString n = nick.trimmed();
+  if (!m_settings || n.isEmpty() || n.contains(' ') || n.contains(','))
+    return false;
+  bool added = false;
+  if (network.isEmpty()) {
+    QStringList list = m_settings->value("notify/list").toStringList();
+    if (!list.contains(n, Qt::CaseInsensitive)) {
+      list << n;
+      m_settings->setValue("notify/list", list);
+      added = true;
+    }
+  } else {
+    QVariantMap per = m_settings->value("notify/networks").toMap();
+    QString key = network;
+    for (auto it = per.cbegin(); it != per.cend(); ++it)
+      if (ircSame(it.key(), network))
+        key = it.key();
+    QStringList list = per.value(key).toStringList();
+    if (!list.contains(n, Qt::CaseInsensitive)) {
+      list << n;
+      per[key] = list;
+      m_settings->setValue("notify/networks", per);
+      added = true;
+    }
+  }
+  if (!added)
+    return false;
+  m_settings->sync();
+  // Start watching on the connections this entry applies to.
+  for (IrcConnection *conn : std::as_const(m_connections)) {
+    if (!conn || !m_notify.contains(conn) || !m_notify[conn].started)
+      continue;
+    if (!network.isEmpty() && !ircSame(serverNameFor(conn), network))
+      continue;
+    if (m_notify[conn].useMonitor)
+      conn->sendRaw("MONITOR + " + n);
+    else
+      pollIson(conn);
+  }
+  emit notifyListChanged();
+  return true;
+}
+
+bool IRCConnectionManager::removeNotify(const QString &nick, const QString &network) {
+  const QString n = nick.trimmed();
+  if (!m_settings || n.isEmpty())
+    return false;
+  bool removed = false;
+  if (network.isEmpty()) {
+    QStringList list = m_settings->value("notify/list").toStringList();
+    for (int i = list.size() - 1; i >= 0; --i)
+      if (list[i].compare(n, Qt::CaseInsensitive) == 0) {
+        list.removeAt(i);
+        removed = true;
+      }
+    if (removed)
+      m_settings->setValue("notify/list", list);
+  } else {
+    QVariantMap per = m_settings->value("notify/networks").toMap();
+    for (auto it = per.begin(); it != per.end(); ++it) {
+      if (!ircSame(it.key(), network))
+        continue;
+      QStringList list = it.value().toStringList();
+      for (int i = list.size() - 1; i >= 0; --i)
+        if (list[i].compare(n, Qt::CaseInsensitive) == 0) {
+          list.removeAt(i);
+          removed = true;
+        }
+      it.value() = list;
+    }
+    if (removed) {
+      for (auto it = per.begin(); it != per.end();)
+        it = it.value().toStringList().isEmpty() ? per.erase(it) : std::next(it);
+      m_settings->setValue("notify/networks", per);
+    }
+  }
+  if (!removed)
+    return false;
+  m_settings->sync();
+  // Stop watching where the nick is no longer on the effective list.
+  for (IrcConnection *conn : std::as_const(m_connections)) {
+    if (!conn || !m_notify.contains(conn))
+      continue;
+    const QString srv = serverNameFor(conn);
+    if (notifyNicksFor(srv).contains(n, Qt::CaseInsensitive))
+      continue;
+    NotifyState &st = m_notify[conn];
+    const QString key = conn->support().fold(n);
+    st.online.remove(key);
+    st.known.remove(key);
+    if (st.started && st.useMonitor)
+      conn->sendRaw("MONITOR - " + n);
+  }
+  emit notifyListChanged();
+  return true;
+}
+
+QVariantList IRCConnectionManager::notifyEntries() const {
+  QVariantList out;
+  if (!m_settings)
+    return out;
+  // Where each folded nick is online / has a known status.
+  auto statusOf = [this](const QString &nick, const QString &network,
+                         QStringList *onlineOn) {
+    bool anyKnown = false;
+    for (auto it = m_notify.cbegin(); it != m_notify.cend(); ++it) {
+      IrcConnection *conn = it.key();
+      const QString srv = serverNameFor(conn);
+      if (srv.isEmpty() || (!network.isEmpty() && !ircSame(srv, network)))
+        continue;
+      const QString key = conn->support().fold(nick);
+      if (it.value().online.contains(key))
+        *onlineOn << srv;
+      if (it.value().known.contains(key))
+        anyKnown = true;
+    }
+    if (!onlineOn->isEmpty())
+      return QStringLiteral("online");
+    return anyKnown ? QStringLiteral("offline") : QStringLiteral("unknown");
+  };
+  auto add = [&](const QString &nick, const QString &network) {
+    QStringList onlineOn;
+    QVariantMap m;
+    m["nick"] = nick;
+    m["network"] = network; // empty: every network
+    m["status"] = statusOf(nick, network, &onlineOn);
+    m["onlineOn"] = onlineOn.join(QStringLiteral(", "));
+    out << m;
+  };
+  for (const QString &n : m_settings->value("notify/list").toStringList())
+    add(n, QString());
+  const QVariantMap per = m_settings->value("notify/networks").toMap();
+  for (auto it = per.cbegin(); it != per.cend(); ++it)
+    for (const QString &n : it.value().toStringList())
+      add(n, it.key());
+  return out;
+}
+
+QStringList IRCConnectionManager::notifyNetworkNames() const {
+  QStringList out;
+  for (IrcConnection *conn : m_connections) {
+    const QString srv = serverNameFor(conn);
+    if (!srv.isEmpty() && !out.contains(srv, Qt::CaseInsensitive))
+      out << srv;
+  }
+  if (m_settings) {
+    const QVariantMap per = m_settings->value("notify/networks").toMap();
+    for (auto it = per.cbegin(); it != per.cend(); ++it)
+      if (!out.contains(it.key(), Qt::CaseInsensitive))
+        out << it.key();
+  }
+  return out;
+}
+
+void IRCConnectionManager::startNotify(IrcConnection *conn) {
+  if (!conn)
+    return;
+  NotifyState &st = m_notify[conn];
+  if (st.started)
+    return;
+  st.started = true;
+  st.useMonitor = conn->support().hasMonitor();
+  const QStringList nicks = notifyNicksFor(serverNameFor(conn));
+  if (st.useMonitor) {
+    conn->sendRaw(QStringLiteral("MONITOR C"));
+    QStringList watch = nicks;
+    const int limit = conn->support().monitorLimit();
+    if (limit > 0 && watch.size() > limit) {
+      const QString srv = serverNameFor(conn);
+      const QString text =
+          QStringLiteral("Notify: this server watches at most %1 nicks; not watching %2")
+              .arg(limit)
+              .arg(watch.mid(limit).join(QStringLiteral(", ")));
+      appendToChannel(srv, srv, "system", text);
+      if (m_msgModel && isViewing(srv, srv))
+        m_msgModel->addMessage("system", text);
+      watch = watch.mid(0, limit);
+    }
+    // Keep each line well under the 512-byte limit.
+    QString line;
+    for (const QString &n : std::as_const(watch)) {
+      if (!line.isEmpty() && line.size() + n.size() > 400) {
+        conn->sendRaw("MONITOR + " + line);
+        line.clear();
+      }
+      line += (line.isEmpty() ? QString() : QStringLiteral(",")) + n;
+    }
+    if (!line.isEmpty())
+      conn->sendRaw("MONITOR + " + line);
+  } else {
+    pollIson(conn);
+  }
+  if (!m_isonTimer.isActive())
+    m_isonTimer.start();
+}
+
+void IRCConnectionManager::pollIson(IrcConnection *conn) {
+  if (!conn || !conn->isConnected())
+    return;
+  NotifyState &st = m_notify[conn];
+  if (st.isonPending > 0)
+    return; // the previous poll has not been answered yet
+  const QStringList nicks = notifyNicksFor(serverNameFor(conn));
+  if (nicks.isEmpty())
+    return;
+  st.isonSeen.clear();
+  QString line;
+  for (const QString &n : nicks) {
+    if (!line.isEmpty() && line.size() + n.size() > 400) {
+      conn->sendRaw("ISON " + line);
+      ++st.isonPending;
+      line.clear();
+    }
+    line += (line.isEmpty() ? QString() : QStringLiteral(" ")) + n;
+  }
+  if (!line.isEmpty()) {
+    conn->sendRaw("ISON " + line);
+    ++st.isonPending;
+  }
+}
+
+bool IRCConnectionManager::consumeIsonReply(IrcConnection *conn,
+                                            const QString &trailing) {
+  auto it = m_notify.find(conn);
+  if (it == m_notify.end() || it->isonPending <= 0)
+    return false; // someone typed /ISON: show the reply normally
+  for (const QString &n : trailing.split(' ', Qt::SkipEmptyParts))
+    it->isonSeen.insert(conn->support().fold(n));
+  if (--it->isonPending > 0)
+    return true;
+  const QSet<QString> seen = it->isonSeen;
+  for (const QString &n : notifyNicksFor(serverNameFor(conn)))
+    setNotifyStatus(conn, n, seen.contains(conn->support().fold(n)));
+  return true;
+}
+
+void IRCConnectionManager::setNotifyStatus(IrcConnection *conn,
+                                           const QString &nick, bool online,
+                                           const QString &userhost) {
+  NotifyState &st = m_notify[conn];
+  const QString key = conn->support().fold(nick);
+  const bool wasOnline = st.online.contains(key);
+  const bool wasKnown = st.known.contains(key);
+  st.known.insert(key);
+  if (online)
+    st.online.insert(key, nick);
+  else
+    st.online.remove(key);
+  if (online == wasOnline && wasKnown)
+    return;
+  emit notifyListChanged();
+  // An unknown nick that turns out to be offline is not news.
+  if (!online && !wasOnline)
+    return;
+  const QString srv = serverNameFor(conn);
+  const QString who = userhost.isEmpty() ? nick : nick + " (" + userhost + ")";
+  const QString text = online ? QStringLiteral("Notify: %1 is online on %2").arg(who, srv)
+                              : QStringLiteral("Notify: %1 is offline on %2").arg(nick, srv);
+  appendToChannel(srv, srv, "system", text);
+  if (m_msgModel && isViewing(srv, srv))
+    m_msgModel->addMessage("system", text);
+  if (online && m_settings &&
+      m_settings->getBool(QStringLiteral("notify/notifyList"), true))
+    emit notifyUser(QStringLiteral("Notify"), nick + " is online on " + srv, false, false);
 }
 
 // ═══════════════════════════════════════════════════════════════════

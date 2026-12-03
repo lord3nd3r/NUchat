@@ -127,6 +127,16 @@ public:
   Q_INVOKABLE QVariantList ignoreEntries() const;
   Q_INVOKABLE void clearIgnoreList();
 
+  // ── Notify list ──
+  // network empty = every network ("notify/list"), otherwise only there
+  // ("notify/networks"). Return false when nothing changed.
+  Q_INVOKABLE bool addNotify(const QString &nick, const QString &network);
+  Q_INVOKABLE bool removeNotify(const QString &nick, const QString &network);
+  // [{nick, network, status: online|offline|unknown, onlineOn}]
+  Q_INVOKABLE QVariantList notifyEntries() const;
+  // Connected networks plus networks that have their own entries.
+  Q_INVOKABLE QStringList notifyNetworkNames() const;
+
   // ── Away log ──
   Q_INVOKABLE QVariantList awayLog() const;
 
@@ -203,6 +213,7 @@ signals:
   void rawLineReceived(const QString &direction, const QString &line);
   void unreadStateChanged();
   void ignoreListChanged();
+  void notifyListChanged();
   void awayStateChanged(bool away);
   void awayLogUpdated();
   void urlGrabbed(const QString &url, const QString &nick,
@@ -230,6 +241,13 @@ private:
   // Same, but never ignores our own nick (ZNC echoes our own lines back).
   bool isIgnoredFrom(IrcConnection *conn, const QString &prefix, int type) const;
   bool ctcpRepliesEnabled() const;
+  // Notify list internals
+  QStringList notifyNicksFor(const QString &network) const;
+  void startNotify(IrcConnection *conn);
+  void pollIson(IrcConnection *conn);
+  bool consumeIsonReply(IrcConnection *conn, const QString &trailing);
+  void setNotifyStatus(IrcConnection *conn, const QString &nick, bool online,
+                       const QString &userhost = QString());
   void loadIgnores();
   void saveIgnores();
   void extractUrls(const QString &text, const QString &nick,
@@ -325,6 +343,20 @@ private:
   };
   QTimer m_lagTimer;
   QMap<IrcConnection *, LagState> m_lagState;
+
+  // ── Notify list state per connection ──
+  struct NotifyState {
+    bool started = false;     // set at end of MOTD, once ISUPPORT is known
+    bool useMonitor = false;  // MONITOR, otherwise ISON polling
+    QHash<QString, QString> online; // folded nick -> nick
+    QSet<QString> known;      // folded nicks whose status we have seen
+    int isonPending = 0;      // ISON replies still expected for this poll
+    QSet<QString> isonSeen;
+    QStringList monList;      // RPL_MONLIST lines until RPL_ENDOFMONLIST
+  };
+  QHash<IrcConnection *, NotifyState> m_notify;
+  QTimer m_isonTimer;
+  static constexpr int kIsonIntervalMs = 60000;
   int m_lagMs = -1; // -1 = unknown (aggregate / active connection)
 
   // ── Auto-reconnect state ──

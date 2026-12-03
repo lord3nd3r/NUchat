@@ -547,37 +547,49 @@ void IRCConnectionManager::initCommandTable() {
     return true;
   };
 
-  // /NOTIFY [nick | -nick] — manage the notify (friends) list via MONITOR
-  T["NOTIFY"] = [this](IrcConnection *conn, const QString &, const QString &args) -> bool {
+  // /NOTIFY                       list the notify list and who is online
+  // /NOTIFY nick[,nick...] [net]   watch on this network, on net, or * = all
+  // /NOTIFY -nick[,nick...] [net]  stop watching
+  T["NOTIFY"] = [this](IrcConnection *, const QString &, const QString &args) -> bool {
     if (!m_settings || !m_msgModel) return true;
-    QStringList list = m_settings->value("notify/list").toStringList();
-    QString arg = args.trimmed();
-    if (arg.isEmpty()) {
-      if (list.isEmpty())
+    const QStringList words = args.simplified().split(' ', Qt::SkipEmptyParts);
+    if (words.isEmpty()) {
+      const QVariantList entries = notifyEntries();
+      if (entries.isEmpty()) {
         m_msgModel->addMessage("system", "Notify list is empty. Use /NOTIFY <nick> to add.");
-      else
-        m_msgModel->addMessage("system", "Notify list: " + list.join(", "));
+        return true;
+      }
+      m_msgModel->addMessage("system", "Notify list (" + QString::number(entries.size()) + "):");
+      for (const QVariant &v : entries) {
+        const QVariantMap m = v.toMap();
+        const QString net = m.value("network").toString();
+        QString status = m.value("status").toString();
+        if (status == "online")
+          status = "online on " + m.value("onlineOn").toString();
+        m_msgModel->addMessage("system", "  " + m.value("nick").toString() + "  [" +
+                               (net.isEmpty() ? QStringLiteral("all networks") : net) +
+                               "]  " + status);
+      }
       return true;
     }
-    bool remove = arg.startsWith('-');
-    QString nick = remove ? arg.mid(1) : arg;
-    if (remove) {
-      // Case-insensitive removal to match the case-insensitive add check
-      for (int i = list.size() - 1; i >= 0; --i) {
-        if (list[i].compare(nick, Qt::CaseInsensitive) == 0)
-          list.removeAt(i);
+    QString first = words.first();
+    const bool remove = first.startsWith('-');
+    if (remove) first = first.mid(1);
+    // Network: an explicit name, "*" for all networks, or the active one.
+    QString network = words.size() > 1 ? words.at(1) : m_activeServer;
+    if (network == QLatin1String("*")) network.clear();
+    const QString where = network.isEmpty() ? QStringLiteral("all networks") : network;
+    for (const QString &nick : first.split(',', Qt::SkipEmptyParts)) {
+      if (remove) {
+        m_msgModel->addMessage("system", removeNotify(nick, network)
+            ? "Removed from notify list (" + where + "): " + nick
+            : nick + " is not on the notify list for " + where);
+      } else {
+        m_msgModel->addMessage("system", addNotify(nick, network)
+            ? "Added to notify list (" + where + "): " + nick
+            : nick + " is already on the notify list for " + where);
       }
-      conn->sendRaw("MONITOR - " + nick);
-      m_msgModel->addMessage("system", "Removed from notify list: " + nick);
-    } else if (!list.contains(nick, Qt::CaseInsensitive)) {
-      list.append(nick);
-      conn->sendRaw("MONITOR + " + nick);
-      m_msgModel->addMessage("system", "Added to notify list: " + nick);
-    } else {
-      m_msgModel->addMessage("system", nick + " is already on the notify list");
     }
-    m_settings->setValue("notify/list", list);
-    m_settings->sync();
     return true;
   };
 

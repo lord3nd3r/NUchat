@@ -84,6 +84,22 @@ private slots:
     QCOMPARE(split.second, QStringLiteral("alice"));
   }
 
+  void testIsupportMonitorToken() {
+    IrcSupport none;
+    QVERIFY(!none.hasMonitor());
+    IrcSupport limited;
+    limited.apply005(QStringList() << QStringLiteral("MONITOR=100")
+                                   << QStringLiteral("are supported by this server"));
+    QVERIFY(limited.hasMonitor());
+    QCOMPARE(limited.monitorLimit(), 100);
+    IrcSupport unlimited;
+    unlimited.apply005(QStringList() << QStringLiteral("MONITOR"));
+    QVERIFY(unlimited.hasMonitor());
+    QCOMPARE(unlimited.monitorLimit(), 0);
+    unlimited.apply005(QStringList() << QStringLiteral("-MONITOR"));
+    QVERIFY(!unlimited.hasMonitor());
+  }
+
   void testDefaultModesMatchPreviousHardCoding() {
     IrcSupport support;
     QVERIFY(support.isChannel(QStringLiteral("#a")));

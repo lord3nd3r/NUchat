@@ -68,7 +68,7 @@ Complete reference for all menu bar items, context menus, and dialogs.
 | Send Private Message | Open a PM tab |
 | Direct Chat (DCC) / Send File (DCC) | Both open the DCC transfers dialog. There is no DCC CHAT. `/DCC` implements `SEND` only |
 | Ignore / Unignore / Ignore List | Manage ignore list. Ignore and the context-menu Ignore hide everything from that nick. The Ignore List dialog lists each mask with the types it hides and adds masks with tick boxes for PRIV, CHAN, NOTI, CTCP, INVI and DCC (all ticked means ALL). See [`/IGNORE`](COMMANDS.md#ignore-types) |
-| Notify List | Placeholder. Prints "Notify list not yet implemented". `/NOTIFY` still manages the list |
+| Notify List | Opens the Notify List dialog: add a nick for one network or all networks, remove entries, and see who is online, offline, or not known yet (no connection to that network). Same list as `/NOTIFY` |
 
 ### Settings
 
@@ -213,7 +213,7 @@ Appears when right-clicking a URL in the chat area.
 | **SASL / Auth** | The method combo lists None, SASL PLAIN, SASL EXTERNAL, SASL SCRAM-SHA-256, SASL ECDSA-NIST256P, two NickServ spellings, Server Password, and CERTFP. It saves `auth/methodIndex` and nothing reads that key. A connection uses the network's `saslMethod`, and only `PLAIN` and `EXTERNAL` are implemented. PEM client certificate and unencrypted key are sent on the TLS handshake. SASL PLAIN responses are split into 400-byte `AUTHENTICATE` chunks. |
 | **DCC** | Download folder. Auto-accept (public peers only, unless private-LAN peers are allowed). Max file size. Listen port range (`dcc/portLow`–`dcc/portHigh`, default 1024–5000). Advertised address: the IRC connection's local IPv4, or a manual IPv4 when that method is selected. The listen socket still binds to the local address. Loopback and non-unicast offers are rejected. Receives follow the proxy setting or fail closed. Active sends are refused while a proxy is on. |
 | **Logging** | Enable, directory, timestamps, private messages, and per-channel files are read by the logger. The format combo is disabled and only offers plain text; there is no `log/formatIndex` key. An empty `log/directory` uses Qt's application config location plus `/logs`. The field's unset text is `~/.config/NUchat/logs`, and saving Preferences writes that string. Rotation is 10 MB (`.log.1` through `.log.5`). |
-| **Notifications** | Desktop notifications. Flash taskbar. Tray unread. Highlight on nick mention. Timeout. |
+| **Notifications** | Desktop notifications (highlight, private message, someone on the notify list coming online). Flash taskbar. Tray unread. Highlight on nick mention. Timeout. |
 | **Sounds** | Enable/disable. Per-event toggles (highlight, PM, connect). Custom beep command. |
 | **Auto-Replace** | Pattern/replacement rules for outgoing text. |
 | **URL Handlers** | Clickable URLs. Auto-grab. Custom browser command. Inline image previews are off by default (http/https only, 15 MB limit). Private and special-use addresses are blocked, including after a redirect. A configured proxy that cannot be applied skips the fetch. |

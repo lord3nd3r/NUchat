@@ -109,6 +109,7 @@ Dialog {
         // Notifications (tab 9)
         chkNotifyHighlight.checked  = boolSetting("notify/highlight", true)
         chkNotifyPM.checked         = boolSetting("notify/privateMessage", true)
+        chkNotifyList.checked       = boolSetting("notify/notifyList", true)
         chkFlashTaskbar.checked     = boolSetting("notify/flashTaskbar", true)
         chkTrayUnread.checked       = boolSetting("notify/trayUnread", true)
         chkHighlightNick.checked    = boolSetting("notify/highlightNick", true)
@@ -839,6 +840,9 @@ Dialog {
                         contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }
                     CheckBox { id: chkNotifyPM; text: "Desktop notifications on private message"
                         onCheckedChanged: saveSetting("notify/privateMessage", checked)
+                        contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }
+                    CheckBox { id: chkNotifyList; text: "Desktop notification when someone on the notify list comes online"
+                        onCheckedChanged: saveSetting("notify/notifyList", checked)
                         contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; leftPadding: 22 } }
                     CheckBox { id: chkFlashTaskbar; text: "Flash taskbar on activity (not available)"
                         enabled: false

@@ -89,6 +89,10 @@ public:
   // handled separately and always take a nick.
   bool modeTakesParam(QChar mode, bool adding) const;
 
+  // ISUPPORT MONITOR: absent -1, present without a limit 0, else the limit.
+  bool hasMonitor() const { return m_monitor >= 0; }
+  int monitorLimit() const { return m_monitor; }
+
   QString listModes() const { return m_listModes; }
   QString alwaysParamModes() const { return m_alwaysParam; }
   QString paramWhenSetModes() const { return m_setParam; }
@@ -101,6 +105,7 @@ private:
   QString m_listModes;
   QString m_alwaysParam;
   QString m_setParam;
+  int m_monitor = -1;
 };
 
 struct IrcNetworkFacts {

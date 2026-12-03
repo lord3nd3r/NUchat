@@ -171,6 +171,10 @@ void IrcSupport::applyToken(const QString &token) {
     m_setParam = groups.value(2);
   } else if (key == QLatin1String("CASEMAPPING")) {
     m_case = ircCaseMappingFromToken(val);
+  } else if (key == QLatin1String("MONITOR")) {
+    m_monitor = val.isEmpty() ? 0 : qMax(0, val.toInt());
+  } else if (key == QLatin1String("-MONITOR")) {
+    m_monitor = -1;
   }
 }
 

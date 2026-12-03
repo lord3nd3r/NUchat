@@ -714,6 +714,182 @@ private slots:
         QVERIFY(!mgr.saveActiveBuffer(QUrl::fromLocalFile(dir.filePath("no/such/dir/x.txt"))).isEmpty());
     }
 
+    void testNotifyListPerNetwork()
+    {
+        Settings settings;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        settings.remove(QStringLiteral("notify/list"));
+        settings.remove(QStringLiteral("notify/networks"));
+        mgr.setSettings(&settings);
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        IrcConnection *conn = attach(mgr, tree, QStringLiteral("alpha"));
+        attach(mgr, tree, QStringLiteral("beta"));
+        mgr.m_activeServer = QStringLiteral("alpha");
+        mgr.m_activeChannel = QStringLiteral("alpha");
+        model.setBufferContext(QStringLiteral("alpha"), QStringLiteral("alpha"));
+        QSignalSpy changed(&mgr, &IRCConnectionManager::notifyListChanged);
+
+        QVERIFY(mgr.addNotify(QStringLiteral("Bob"), QString()));
+        QVERIFY(!mgr.addNotify(QStringLiteral("bob"), QString())); // already there
+        QVERIFY(mgr.addNotify(QStringLiteral("carol"), QStringLiteral("beta")));
+        QVERIFY(!mgr.addNotify(QStringLiteral("two words"), QString()));
+        QCOMPARE(mgr.notifyNicksFor(QStringLiteral("alpha")), QStringList{"Bob"});
+        QCOMPARE(mgr.notifyNicksFor(QStringLiteral("BETA")), (QStringList{"Bob", "carol"}));
+        QVERIFY(changed.count() >= 2);
+        QVERIFY(mgr.notifyNetworkNames().contains(QStringLiteral("beta")));
+
+        // Slash command: current network by default, * for all, -nick removes.
+        auto run = [&](const QString &args) {
+            return mgr.handleSlashCommand(conn, QStringLiteral("alpha"),
+                                          QStringLiteral("NOTIFY"), args);
+        };
+        QVERIFY(run(QStringLiteral("dave,erin")));
+        QCOMPARE(mgr.notifyNicksFor(QStringLiteral("alpha")), (QStringList{"Bob", "dave", "erin"}));
+        QVERIFY(!mgr.notifyNicksFor(QStringLiteral("beta")).contains(QStringLiteral("dave")));
+        QVERIFY(run(QStringLiteral("frank *")));
+        QVERIFY(mgr.notifyNicksFor(QStringLiteral("beta")).contains(QStringLiteral("frank")));
+        QVERIFY(run(QStringLiteral("-erin")));
+        QVERIFY(!mgr.notifyNicksFor(QStringLiteral("alpha")).contains(QStringLiteral("erin")));
+        QVERIFY(run(QStringLiteral("-carol beta")));
+        QVERIFY(settings.value(QStringLiteral("notify/networks")).toMap().value("beta").isNull());
+        QVERIFY(run(QString()));
+        QVERIFY(modelText(model).contains(QStringLiteral("dave  [alpha]  unknown")));
+        QVERIFY(modelText(model).contains(QStringLiteral("frank  [all networks]")));
+
+        const QVariantList entries = mgr.notifyEntries();
+        QCOMPARE(entries.size(), 3); // Bob, frank (all), dave (alpha)
+        settings.remove(QStringLiteral("notify/list"));
+        settings.remove(QStringLiteral("notify/networks"));
+    }
+
+    void testNotifyStatusFromMonitorAndIson()
+    {
+        Settings settings;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        settings.remove(QStringLiteral("notify/networks"));
+        settings.setValue(QStringLiteral("notify/list"), QStringList{"bob", "carol"});
+        settings.remove(QStringLiteral("notify/notifyList"));
+        mgr.setSettings(&settings);
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+        IrcConnection *conn = attach(mgr, tree, QStringLiteral("alpha"));
+        QSignalSpy desktop(&mgr, &IRCConnectionManager::notifyUser);
+
+        // 731 for a nick never seen online is not news.
+        emitNumeric(conn, 731, QStringList(), QStringLiteral("carol"));
+        QVERIFY(!historyHas(mgr, "alpha", "alpha", QStringLiteral("carol is offline")));
+        emitNumeric(conn, 730, QStringList(), QStringLiteral("bob!b@host.example"));
+        QVERIFY(historyHas(mgr, "alpha", "alpha",
+                           QStringLiteral("Notify: bob (b@host.example) is online on alpha")));
+        QCOMPARE(desktop.count(), 1);
+        QCOMPARE(desktop.at(0).at(1).toString(), QStringLiteral("bob is online on alpha"));
+        // Repeated status: nothing new.
+        emitNumeric(conn, 730, QStringList(), QStringLiteral("bob!b@host.example"));
+        QCOMPARE(desktop.count(), 1);
+        QVariantMap bob = mgr.notifyEntries().at(0).toMap();
+        QCOMPARE(bob.value("status").toString(), QStringLiteral("online"));
+        QCOMPARE(bob.value("onlineOn").toString(), QStringLiteral("alpha"));
+        QCOMPARE(mgr.notifyEntries().at(1).toMap().value("status").toString(),
+                 QStringLiteral("offline"));
+        emitNumeric(conn, 731, QStringList(), QStringLiteral("bob"));
+        QVERIFY(historyHas(mgr, "alpha", "alpha", QStringLiteral("Notify: bob is offline on alpha")));
+        QCOMPARE(desktop.count(), 1); // only coming online notifies
+
+        // The desktop notification can be turned off.
+        settings.setBool(QStringLiteral("notify/notifyList"), false);
+        emitNumeric(conn, 730, QStringList(), QStringLiteral("bob"));
+        QCOMPARE(desktop.count(), 1);
+        settings.remove(QStringLiteral("notify/notifyList"));
+
+        // 732/733: the server's own list.
+        emitNumeric(conn, 732, QStringList(), QStringLiteral("bob,carol"));
+        emitNumeric(conn, 733, QStringList(), QStringLiteral("End of MONITOR list"));
+        QVERIFY(historyHas(mgr, "alpha", "alpha", QStringLiteral("Server MONITOR list: bob, carol")));
+
+        // ISON: our own poll's reply is consumed, a typed /ISON is shown.
+        mgr.m_notify[conn].isonPending = 1;
+        emitNumeric(conn, 303, QStringList(), QStringLiteral("carol"));
+        QVERIFY(historyHas(mgr, "alpha", "alpha", QStringLiteral("Notify: carol is online on alpha")));
+        QVERIFY(historyHas(mgr, "alpha", "alpha", QStringLiteral("Notify: bob is offline on alpha")));
+        QCOMPARE(mgr.m_notify[conn].isonPending, 0);
+        QCOMPARE(desktop.count(), 2);
+
+        // Removing a nick forgets its status.
+        QVERIFY(mgr.removeNotify(QStringLiteral("CAROL"), QString()));
+        QCOMPARE(mgr.notifyEntries().size(), 1);
+        QVERIFY(mgr.m_notify[conn].online.isEmpty());
+        settings.remove(QStringLiteral("notify/list"));
+    }
+
+    void testNotifyStartsWithMonitorOrIson()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        Settings settings;
+        MessageModel model;
+        ServerChannelModel tree;
+        IRCConnectionManager mgr;
+        settings.remove(QStringLiteral("notify/networks"));
+        settings.setValue(QStringLiteral("notify/list"), QStringList{"bob", "carol", "dave"});
+        mgr.setSettings(&settings);
+        mgr.setMessageModel(&model);
+        mgr.setServerChannelModel(&tree);
+
+        auto open = [&](const QString &name) {
+            auto *conn = new IrcConnectionTestable;
+            conn->setNickname(QStringLiteral("Alice"));
+            mgr.m_connections.append(conn);
+            mgr.m_connToName.insert(conn, name);
+            mgr.wireConnection(conn);
+            tree.addServer(name);
+            conn->connectToServer(QStringLiteral("127.0.0.1"), server.serverPort(), false);
+            return conn;
+        };
+        IrcConnectionTestable *mon = open(QStringLiteral("alpha"));
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        QTcpSocket *monPeer = server.nextPendingConnection();
+        IrcConnectionTestable *ison = open(QStringLiteral("beta"));
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+        QTcpSocket *isonPeer = server.nextPendingConnection();
+        QVERIFY(monPeer && isonPeer);
+        QByteArray monRx, isonRx;
+        auto pump = [&]() {
+            QTest::qWait(50);
+            monRx += monPeer->readAll();
+            isonRx += isonPeer->readAll();
+        };
+        QTest::qWait(300);
+        pump();
+
+        mon->feedLine(QStringLiteral(":srv 001 Alice :Welcome"));
+        ison->feedLine(QStringLiteral(":srv 001 Alice :Welcome"));
+        // Nothing is sent before the end of the MOTD.
+        mon->feedLine(QStringLiteral(":srv 005 Alice MONITOR=2 :are supported by this server"));
+        pump();
+        QVERIFY(!monRx.contains("MONITOR"));
+        mon->feedLine(QStringLiteral(":srv 376 Alice :End of /MOTD command."));
+        ison->feedLine(QStringLiteral(":srv 422 Alice :MOTD File is missing"));
+        QTRY_VERIFY_WITH_TIMEOUT((pump(), monRx.contains("MONITOR + bob,carol")), 8000);
+        QTRY_VERIFY_WITH_TIMEOUT((pump(), isonRx.contains("ISON bob carol dave")), 8000);
+        QVERIFY(monRx.contains("MONITOR C\r\n"));
+        QVERIFY(!monRx.contains("dave"));        // over the server's limit of 2
+        QVERIFY(!isonRx.contains("MONITOR"));
+        QVERIFY(historyHas(mgr, "alpha", "alpha", QStringLiteral("at most 2 nicks; not watching dave")));
+
+        // A new entry goes out right away on the MONITOR server.
+        QVERIFY(mgr.addNotify(QStringLiteral("erin"), QStringLiteral("alpha")));
+        QTRY_VERIFY_WITH_TIMEOUT((pump(), monRx.contains("MONITOR + erin")), 8000);
+        QVERIFY(mgr.removeNotify(QStringLiteral("erin"), QStringLiteral("alpha")));
+        QTRY_VERIFY_WITH_TIMEOUT((pump(), monRx.contains("MONITOR - erin")), 8000);
+        settings.remove(QStringLiteral("notify/list"));
+        settings.remove(QStringLiteral("notify/networks"));
+    }
+
 private:
     QScopedPointer<QTemporaryDir> m_tempDir;
 };

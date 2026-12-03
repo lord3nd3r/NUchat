@@ -7,6 +7,9 @@
 #include <QQueue>
 #include <QHash>
 #include <QSet>
+#include <memory>
+
+class ScramSha256;
 #include <QStringList>
 #include <QMap>
 #include <QTimer>
@@ -171,10 +174,17 @@ private:
     QByteArray m_readBuffer;
 
     // SASL authentication state
-    QString m_saslMethod;   // "None", "PLAIN", "EXTERNAL"
+    QString m_saslMethod;   // "None", "PLAIN", "EXTERNAL", "SCRAM-SHA-256"
     QString m_saslUser;
     QString m_saslPass;
     bool m_saslInProgress = false;
+    // SCRAM-SHA-256 exchange: 0 wait for "+", 1 wait for server-first,
+    // 2 wait for server-final, 3 done.
+    std::unique_ptr<ScramSha256> m_scram;
+    int m_scramStep = 0;
+    QByteArray m_saslInbound;  // AUTHENTICATE chunks of 400 until the last
+    void handleScramAuthenticate(const QString &data);
+    void abortSasl(const QString &why);
 
     // NickServ auto-identify
     QString m_nickServCmd;  // e.g. "/msg NickServ IDENTIFY %p"

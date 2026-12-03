@@ -323,11 +323,12 @@ Dialog {
                 Text { text: "SASL:"; color: "#ccc"; font.pixelSize: 12 }
                 ComboBox {
                     id: editSasl; Layout.columnSpan: 3; Layout.preferredWidth: 200
-                    model: ["None", "PLAIN", "EXTERNAL", "SCRAM-SHA-256", "ECDSA-NIST256P-CHALLENGE"]
+                    // Only mechanisms the connection implements
+                    model: ["None", "PLAIN", "EXTERNAL", "SCRAM-SHA-256"]
                     currentIndex: {
                         if (networkList.currentIndex < 0) return 0
                         var m = networkModel.get(networkList.currentIndex).saslMethod
-                        var idx = ["None", "PLAIN", "EXTERNAL", "SCRAM-SHA-256", "ECDSA-NIST256P-CHALLENGE"].indexOf(m)
+                        var idx = ["None", "PLAIN", "EXTERNAL", "SCRAM-SHA-256"].indexOf(m)
                         return idx >= 0 ? idx : 0
                     }
                 }
@@ -340,9 +341,9 @@ Dialog {
                     color: "#ddd"; font.pixelSize: 12
                     background: Rectangle { color: "#333"; border.color: "#555"; radius: 2 }
                 }
-                Text { text: "SASL Pass:"; color: "#ccc"; font.pixelSize: 12; visible: editSasl.currentIndex === 1 }
+                Text { text: "SASL Pass:"; color: "#ccc"; font.pixelSize: 12; visible: editSasl.currentIndex === 1 || editSasl.currentIndex === 3 }
                 TextField {
-                    id: editSaslPass; Layout.preferredWidth: 160; visible: editSasl.currentIndex === 1
+                    id: editSaslPass; Layout.preferredWidth: 160; visible: editSasl.currentIndex === 1 || editSasl.currentIndex === 3
                     text: networkList.currentIndex >= 0 ? networkModel.get(networkList.currentIndex).saslPass : ""
                     echoMode: TextInput.Password; placeholderText: "password"; placeholderTextColor: "#666"
                     color: "#ddd"; font.pixelSize: 12
@@ -470,7 +471,7 @@ Dialog {
             Button {
                 text: "Add Network"
                 onClicked: {
-                    networkModel.append({network: "New Network", server: "irc.example.com", port: 6697, ssl: true, saslMethod: "None", saslUser: "", saslPass: "", nickServCmd: "", nickServPass: "", useGlobalNick: true, customNick: "", customUser: "", customReal: "", serverPass: "", isZnc: false, zncUser: "", zncPass: "", zncNetwork: "", autojoin: "", perform: "", secretId: ""})
+                    networkModel.append({network: "New Network", server: "irc.example.com", port: 6697, ssl: true, saslMethod: "None", saslUser: "", saslPass: "", nickServCmd: appSettings.value("auth/nickservCmd", "") || "", nickServPass: "", useGlobalNick: true, customNick: "", customUser: "", customReal: "", serverPass: "", isZnc: false, zncUser: "", zncPass: "", zncNetwork: "", autojoin: "", perform: "", secretId: ""})
                     networkList.currentIndex = networkModel.count - 1
                     dlg.saveNetworks()
                 }

@@ -3,6 +3,7 @@
 #include "IRCConnectionManager.h"
 #include "IrcConnection.h"
 #include "IrcIdentity.h"
+#include "SaslScram.h"
 #include "MessageModel.h"
 #include "ServerChannelModel.h"
 #include "SpellDict.h"
@@ -11,6 +12,10 @@
 #include <QHostAddress>
 #include <QSignalSpy>
 #include <QTcpServer>
+#include <QTcpSocket>
+#include <QCryptographicHash>
+#include <QMessageAuthenticationCode>
+#include <QPasswordDigestor>
 #include <QTemporaryDir>
 
 class IrcConnectionTestable : public IrcConnection {
@@ -385,6 +390,141 @@ private:
       out += model.data(model.index(i), MessageModel::TextRole).toString();
     return out;
   }
+
+private slots:
+  // ── SASL SCRAM-SHA-256 (RFC 7677 section 3 test vector) ──
+  void testScramRfc7677Vector() {
+    ScramSha256 scram(QStringLiteral("user"), QStringLiteral("pencil"),
+                      QByteArray("rOprNGfwEbeRWgbNEkqO"));
+    QCOMPARE(scram.clientFirst(), QByteArray("n,,n=user,r=rOprNGfwEbeRWgbNEkqO"));
+    QByteArray clientFinal;
+    QVERIFY(scram.handleServerFirst(
+        "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,"
+        "s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096",
+        &clientFinal));
+    QCOMPARE(clientFinal,
+             QByteArray("c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,"
+                        "p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ="));
+    QVERIFY(!scram.serverVerified());
+    QVERIFY(scram.verifyServerFinal("v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="));
+    QVERIFY(scram.serverVerified());
+  }
+
+  void testScramRejectsBadServers() {
+    const QByteArray goodFirst =
+        "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,"
+        "s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096";
+    QByteArray out;
+    {   // wrong server signature
+      ScramSha256 s("user", "pencil", "rOprNGfwEbeRWgbNEkqO");
+      QVERIFY(s.handleServerFirst(goodFirst, &out));
+      QVERIFY(!s.verifyServerFinal("v=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="));
+      QVERIFY(!s.serverVerified());
+      QVERIFY(s.error().contains("signature"));
+    }
+    {   // server error in server-final
+      ScramSha256 s("user", "pencil", "rOprNGfwEbeRWgbNEkqO");
+      QVERIFY(s.handleServerFirst(goodFirst, &out));
+      QVERIFY(!s.verifyServerFinal("e=invalid-proof"));
+      QVERIFY(s.error().contains("invalid-proof"));
+    }
+    {   // nonce that does not extend ours
+      ScramSha256 s("user", "pencil", "rOprNGfwEbeRWgbNEkqO");
+      QVERIFY(!s.handleServerFirst("r=somethingElse,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096", &out));
+      QVERIFY(!s.handleServerFirst("r=rOprNGfwEbeRWgbNEkqO,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096", &out));
+    }
+    {   // too few or too many iterations, missing salt, extensions
+      ScramSha256 s("user", "pencil", "abc");
+      QVERIFY(!s.handleServerFirst("r=abcdef,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=1", &out));
+      QVERIFY(!s.handleServerFirst("r=abcdef,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=999999999", &out));
+      QVERIFY(!s.handleServerFirst("r=abcdef,i=4096", &out));
+      QVERIFY(!s.handleServerFirst("m=ext,r=abcdef,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096", &out));
+      QVERIFY(!s.verifyServerFinal("v=xyz")); // before server-first
+    }
+    QCOMPARE(ScramSha256::escapeUsername("a=b,c"), QByteArray("a=3Db=2Cc"));
+    // Random nonces differ
+    QVERIFY(ScramSha256("u", "p").clientFirst() != ScramSha256("u", "p").clientFirst());
+  }
+
+  // The whole AUTHENTICATE exchange against a scripted server, with the
+  // server-first message split into 400-byte chunks.
+  void testScramOverAuthenticate() {
+    for (const bool goodServer : {true, false}) {
+      QTcpServer server;
+      QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+      IrcConnectionTestable conn;
+      conn.setNickname("Alice");
+      conn.setSaslAuth("SCRAM-SHA-256", "alice", "s3cret pass");
+      QSignalSpy errors(&conn, &IrcConnection::errorOccurred);
+      conn.connectToServer("127.0.0.1", server.serverPort(), false);
+      QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+      QTcpSocket *peer = server.nextPendingConnection();
+      QByteArray rx;
+      auto lineAfter = [&](const QByteArray &prefix, int from) -> QByteArray {
+        const int i = rx.indexOf(prefix, from);
+        if (i < 0) return QByteArray();
+        const int e = rx.indexOf("\r\n", i);
+        return e < 0 ? QByteArray() : rx.mid(i + prefix.size(), e - i - prefix.size());
+      };
+      QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.contains("CAP LS 302")), 5000);
+      conn.feedLine(":srv CAP * LS :sasl=PLAIN,SCRAM-SHA-256");
+      QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.contains("CAP REQ :sasl")), 5000);
+      conn.feedLine(":srv CAP Alice ACK :sasl");
+      QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(),
+                                rx.contains("AUTHENTICATE SCRAM-SHA-256\r\n")), 5000);
+      int mark = rx.size();
+      conn.feedLine("AUTHENTICATE +");
+      QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), !lineAfter("AUTHENTICATE ", mark).isEmpty()), 5000);
+      const QByteArray clientFirst = QByteArray::fromBase64(lineAfter("AUTHENTICATE ", mark));
+      QVERIFY2(clientFirst.startsWith("n,,n=alice,r="), clientFirst.constData());
+      const QByteArray clientNonce = clientFirst.mid(clientFirst.indexOf("r=") + 2);
+
+      // Server side, computed independently. A long salt makes the
+      // base64 message longer than 400 bytes.
+      QByteArray salt(400, 'S');
+      const QByteArray serverFirst = "r=" + clientNonce + "SRV,s=" + salt.toBase64() + ",i=4096";
+      const QByteArray b64 = serverFirst.toBase64();
+      QVERIFY(b64.size() > 400);
+      mark = rx.size();
+      for (int i = 0; i < b64.size(); i += 400)
+        conn.feedLine("AUTHENTICATE " + QString::fromLatin1(b64.mid(i, 400)));
+      if (b64.size() % 400 == 0)
+        conn.feedLine("AUTHENTICATE +");
+      QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), !lineAfter("AUTHENTICATE ", mark).isEmpty()), 5000);
+      const QByteArray clientFinal = QByteArray::fromBase64(lineAfter("AUTHENTICATE ", mark));
+      const QByteArray withoutProof = "c=biws,r=" + clientNonce + "SRV";
+      QVERIFY(clientFinal.startsWith(withoutProof + ",p="));
+      const QByteArray salted = QPasswordDigestor::deriveKeyPbkdf2(
+          QCryptographicHash::Sha256, "s3cret pass", salt, 4096, 32);
+      auto mac = [](const QByteArray &k, const QByteArray &d) {
+        return QMessageAuthenticationCode::hash(d, k, QCryptographicHash::Sha256);
+      };
+      const QByteArray clientKey = mac(salted, "Client Key");
+      const QByteArray authMessage = clientFirst.mid(3) + ',' + serverFirst + ',' + withoutProof;
+      const QByteArray sig = mac(QCryptographicHash::hash(clientKey, QCryptographicHash::Sha256), authMessage);
+      QByteArray proof(32, '\0');
+      for (int i = 0; i < 32; ++i) proof[i] = char(clientKey[i] ^ sig[i]);
+      QCOMPARE(clientFinal.mid(withoutProof.size() + 3), proof.toBase64());
+      QVERIFY(!rx.contains("s3cret")); // the password never goes out
+
+      QByteArray v = mac(mac(salted, "Server Key"), authMessage);
+      if (!goodServer) v[0] = char(v[0] ^ 1);
+      mark = rx.size();
+      conn.feedLine("AUTHENTICATE " + QString::fromLatin1(("v=" + v.toBase64()).toBase64()));
+      if (goodServer) {
+        QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.indexOf("AUTHENTICATE +\r\n", mark) >= 0), 5000);
+        conn.feedLine(":srv 903 Alice :SASL authentication successful");
+        QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.indexOf("CAP END", mark) >= 0), 5000);
+        QCOMPARE(errors.count(), 0);
+      } else {
+        QTRY_VERIFY_WITH_TIMEOUT((rx += peer->readAll(), rx.indexOf("AUTHENTICATE *\r\n", mark) >= 0), 5000);
+        QVERIFY(errors.count() >= 1);
+        QVERIFY(errors.last().at(0).toString().contains("signature"));
+      }
+      conn.disconnectFromServer();
+    }
+  }
+
 };
 
 QTEST_MAIN(TestProtocol)

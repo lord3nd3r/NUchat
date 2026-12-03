@@ -23,7 +23,7 @@ The image is an earlier window. The current UI adds a menu bar, a topic bar (cha
 ## Features
 
 - **Multi-server** — connect to multiple networks simultaneously
-- **SSL/TLS** on all connections with **per-network SASL** and **NickServ auto-identify**. The connection implements **PLAIN** and **EXTERNAL** only. `AUTHENTICATE PLAIN` is split into 400-byte chunks. A PEM client certificate and unencrypted key from Preferences are presented on the TLS handshake. The network list also offers `SCRAM-SHA-256` and `ECDSA-NIST256P-CHALLENGE`. The SASL preferences combo lists SCRAM-SHA-256 and ECDSA-NIST256P among other labels. Those choices are stored, and the connection rejects anything other than `PLAIN` and `EXTERNAL`. `auth/methodIndex` is saved and is not read when connecting
+- **SSL/TLS** on all connections with **per-network SASL** and **NickServ auto-identify**. SASL mechanisms: **PLAIN**, **EXTERNAL** and **SCRAM-SHA-256** (RFC 7677: the password never leaves the machine, and NUchat checks the server's signature so a server that does not know the password cannot pretend to). `AUTHENTICATE` payloads are split into 400-byte chunks both ways. A PEM client certificate and unencrypted key from Preferences are presented on the TLS handshake
 - **IRCv3** — requests `server-time`, `multi-prefix`, `echo-message`, `account-notify`, `extended-join`, `away-notify`, and ZNC's `znc.in/self-message` when the server offers them. With `echo-message` your own lines are shown from the server's copy, so they carry the server's timestamp and appear once. Join lines show the user's services account, and away users are greyed out in the nick list (hover for the account and away message). After joining a channel (up to 500 users) NUchat asks the server `WHO` once, queued one channel at a time, to learn who is already away, and with ISUPPORT `WHOX` their accounts too. Those replies are not shown (Preferences > Advanced can turn this off). ISUPPORT `PREFIX`, `CHANTYPES`, `CHANMODES`, and `CASEMAPPING` (`ascii`, `rfc1459`, `strict-rfc1459`) drive channel detection, nick prefixes, and identity. Until 005 arrives the client assumes rfc1459 and the usual `#&` / `qaohv` defaults
 - **Notify list** — tells you when friends come online or go offline, on every network or on one. Uses the server's `MONITOR` list when it has one, otherwise asks with `ISON` every minute. Manage it with `/NOTIFY` or User > Notify List...
 - **Reconnect** — a connection that does not finish within 30 seconds is aborted. Auto-reconnect also starts when a connection is refused or a DNS or proxy lookup fails. It waits the configured delay, then doubles it after each later attempt, up to 15 minutes
@@ -341,7 +341,6 @@ A separate JavaScript loader (`ScriptManager`) loads `*.js` from the in-tree `sc
 ## TODO
 
 ### Planned Features
-- **SASL SCRAM-SHA-256** — Modern SASL mechanism
 - **Detach/attach tabs** — Float channel tabs into separate windows
 - **AppImage / Flatpak / .deb packaging**
 

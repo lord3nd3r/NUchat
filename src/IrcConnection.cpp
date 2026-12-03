@@ -1,4 +1,5 @@
 #include "IrcConnection.h"
+#include "SaslScram.h"
 #include "CredentialRedactor.h"
 #include "IrcIdentity.h"
 #include "NetSafety.h"
@@ -506,8 +507,73 @@ void IrcConnection::clearUserState() {
   m_away.clear();
 }
 
+// ── SASL SCRAM-SHA-256 ──
+// AUTHENTICATE payloads arrive base64 in chunks of 400; a shorter chunk (or
+// "+" after an exact multiple of 400) ends the message.
+void IrcConnection::handleScramAuthenticate(const QString &data) {
+  const QByteArray chunk = data.toLatin1();
+  if (chunk.size() == 400) {
+    m_saslInbound += chunk;
+    if (m_saslInbound.size() > 16384)
+      abortSasl(tr("server message too long"));
+    return;
+  }
+  if (chunk != "+")
+    m_saslInbound += chunk;
+  const QByteArray payload = QByteArray::fromBase64(m_saslInbound);
+  m_saslInbound.clear();
+
+  auto sendPayload = [this](const QByteArray &raw) {
+    for (const QString &line : saslAuthenticateCommands(raw.toBase64()))
+      sendRawImmediate(line);
+  };
+
+  switch (m_scramStep) {
+  case 0: // server is ready: client-first
+    m_scram = std::make_unique<ScramSha256>(m_saslUser, m_saslPass);
+    m_saslPass.fill('\0');
+    m_saslPass.clear();
+    m_saslUser.fill('\0');
+    m_saslUser.clear();
+    sendPayload(m_scram->clientFirst());
+    m_scramStep = 1;
+    break;
+  case 1: { // server-first: client-final with the proof
+    QByteArray clientFinal;
+    if (!m_scram || !m_scram->handleServerFirst(payload, &clientFinal)) {
+      abortSasl(m_scram ? m_scram->error() : tr("unexpected message"));
+      return;
+    }
+    sendPayload(clientFinal);
+    m_scramStep = 2;
+    break;
+  }
+  case 2: // server-final: check the server's signature
+    if (!m_scram || !m_scram->verifyServerFinal(payload)) {
+      abortSasl(m_scram ? m_scram->error() : tr("unexpected message"));
+      return;
+    }
+    sendRawImmediate("AUTHENTICATE +");
+    m_scramStep = 3;
+    break;
+  default:
+    break;
+  }
+}
+
+void IrcConnection::abortSasl(const QString &why) {
+  qWarning() << "[IRC] SASL aborted:" << why;
+  emit errorOccurred(tr("SASL SCRAM-SHA-256 failed: %1").arg(why));
+  sendRawImmediate("AUTHENTICATE *"); // the server answers 906, then CAP END
+  m_saslInbound.clear();
+  m_scramStep = 3;
+}
+
 void IrcConnection::sendRegistration() {
   // A new connection negotiates its capabilities from scratch.
+  m_scram.reset();
+  m_scramStep = 0;
+  m_saslInbound.clear();
   m_enabledCaps.clear();
   m_pendingCapLs.clear();
   clearUserState();
@@ -678,6 +744,11 @@ void IrcConnection::processLine(const QString &line) {
           sendRawImmediate("AUTHENTICATE PLAIN");
         } else if (m_saslMethod == "EXTERNAL") {
           sendRawImmediate("AUTHENTICATE EXTERNAL");
+        } else if (m_saslMethod == "SCRAM-SHA-256") {
+          m_scram.reset();
+          m_scramStep = 0;
+          m_saslInbound.clear();
+          sendRawImmediate("AUTHENTICATE SCRAM-SHA-256");
         } else {
           // Unsupported method, just end
           qDebug() << "[IRC] Unsupported SASL method:" << m_saslMethod;
@@ -696,6 +767,10 @@ void IrcConnection::processLine(const QString &line) {
 
   // AUTHENTICATE challenge
   if (command == "AUTHENTICATE") {
+    if (m_saslMethod == "SCRAM-SHA-256") {
+      handleScramAuthenticate(params.value(0));
+      return;
+    }
     if (params.size() >= 1 && params[0] == "+") {
       if (m_saslMethod == "PLAIN") {
         // SASL PLAIN: base64(authzid \0 authcid \0 password)
@@ -802,6 +877,10 @@ void IrcConnection::processLine(const QString &line) {
     else if (numeric == 903) {
       m_saslInProgress = false;
       qDebug() << "[IRC] SASL authentication successful";
+      if (m_saslMethod == "SCRAM-SHA-256" && !(m_scram && m_scram->serverVerified()))
+        emit errorOccurred(tr("SASL SCRAM-SHA-256: the server reported success without "
+                              "proving it knows your password"));
+      m_scram.reset();
       sendRawImmediate("CAP END");
     }
     // ERR_SASLFAIL (904), ERR_SASLTOOLONG (905), ERR_SASLABORTED (906),

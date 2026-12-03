@@ -84,7 +84,6 @@ Dialog {
         txtProxyPass.text           = appSettings.value("conn/proxyPass", "")
 
         // SASL (tab 6)
-        cboAuthMethod.currentIndex  = intSetting("auth/methodIndex", 0)
         txtNickServCmd.text         = appSettings.value("auth/nickservCmd", "/msg NickServ IDENTIFY %p")
         txtCertFile.text            = appSettings.value("auth/certFile", "")
         txtKeyFile.text             = appSettings.value("auth/keyFile", "")
@@ -656,23 +655,11 @@ Dialog {
                     anchors.margins: 16
 
                     Text { text: "SASL / Authentication"; color: "#ddd"; font.pixelSize: 16; font.bold: true }
-                    Text { text: "Authentication is configured per-network in the Network List.\nSettings below are defaults for new networks."; color: "#aaa"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
-                    RowLayout {
-                        spacing: 8
-                        Text { text: "Method:"; color: "#ccc"; font.pixelSize: 12 }
-                        ComboBox {
-                            id: cboAuthMethod
-                            model: ["None", "SASL PLAIN", "SASL EXTERNAL (cert)", "SASL SCRAM-SHA-256",
-                                    "SASL ECDSA-NIST256P", "NickServ (/msg)", "NickServ (/nickserv)",
-                                    "Server Password", "CERTFP (client cert)"]
-                            Layout.preferredWidth: 260
-                            onCurrentIndexChanged: saveSetting("auth/methodIndex", currentIndex)
-                        }
-                    }
+                    Text { text: "The SASL method, user and password are set for each network in the Network List: None, PLAIN, EXTERNAL (uses the client certificate below) or SCRAM-SHA-256 (the password is never sent, and the server has to prove it knows it). A server password and NickServ password are set there too."; color: "#aaa"; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
                     Text { text: "NickServ:"; color: "#ccc"; font.pixelSize: 13; font.bold: true }
                     GridLayout {
                         columns: 2; columnSpacing: 10; rowSpacing: 6; Layout.fillWidth: true
-                        Text { text: "NickServ command:"; color: "#ccc"; font.pixelSize: 12 }
+                        Text { text: "Default NickServ command\nfor new networks:"; color: "#ccc"; font.pixelSize: 12 }
                         TextField {
                             id: txtNickServCmd
                             text: "/msg NickServ IDENTIFY %p"; Layout.fillWidth: true

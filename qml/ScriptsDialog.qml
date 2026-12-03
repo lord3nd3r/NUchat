@@ -195,6 +195,10 @@ Dialog {
                 target: (typeof pyEngine !== 'undefined' && pyEngine !== null) ? pyEngine : null
                 function onScriptMessage(msg) { scriptStatus.text = msg }
             }
+            Connections {
+                target: (typeof luaEngine !== 'undefined' && luaEngine !== null) ? luaEngine : null
+                function onScriptMessage(msg) { scriptStatus.text = msg }
+            }
         }
 
         // ── Buttons ──
@@ -233,9 +237,7 @@ Dialog {
                         if (item.engine === "python" && typeof pyEngine !== 'undefined' && pyEngine !== null) {
                             pyEngine.reloadScript(item.filename)
                         } else if (item.engine === "lua" && typeof luaEngine !== 'undefined' && luaEngine !== null) {
-                            // Lua doesn't have reloadScript, use unload + load
-                            luaEngine.unloadScript(item.filename)
-                            luaEngine.loadScript(luaEngine.scriptsDirectory + "/" + item.filename)
+                            luaEngine.reloadScript(item.filename)
                         }
                     }
                 }
@@ -256,12 +258,7 @@ Dialog {
 
             Button {
                 text: "Open Folder"
-                onClicked: {
-                    if (typeof pyEngine !== 'undefined' && pyEngine !== null)
-                        pyEngine.openScriptsFolder()
-                    else if (typeof luaEngine !== 'undefined' && luaEngine !== null)
-                        luaEngine.openScriptsFolder()
-                }
+                onClicked: Qt.openUrlExternally(root.fileUrl(userScriptsDir))
                 background: Rectangle { color: parent.down ? "#555" : "#444"; radius: 3 }
                 contentItem: Text { text: parent.text; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }

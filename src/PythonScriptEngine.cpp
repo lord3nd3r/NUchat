@@ -647,6 +647,7 @@ void PythonScriptEngine::loadSingleScript(const QString &path)
     Py_DECREF(compiled);
 
     // Track loaded script
+    m_scriptPaths[filename] = QFileInfo(path).absoluteFilePath();
     if (!m_loadedScripts.contains(filename)) {
         m_loadedScripts.append(filename);
         emit loadedScriptsChanged();
@@ -1004,9 +1005,14 @@ void PythonScriptEngine::unloadScript(const QString &filename)
     qDebug() << "[PythonScriptEngine] Unloaded:" << filename;
 }
 
+QString PythonScriptEngine::scriptPath(const QString &filename) const
+{
+    return m_scriptPaths.value(filename, m_directory + "/" + filename);
+}
+
 void PythonScriptEngine::reloadScript(const QString &filename)
 {
-    QString fullPath = m_directory + "/" + filename;
+    QString fullPath = scriptPath(filename);
     if (!QFileInfo::exists(fullPath)) {
         emit scriptMessage("File not found: " + fullPath);
         return;

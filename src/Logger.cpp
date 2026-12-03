@@ -288,6 +288,8 @@ void Logger::flushPending() {
   }
 }
 
+QString Logger::plainText(const QString &text) { return sanitizeLogText(text); }
+
 void Logger::log(const QString &network, const QString &channel,
                  const QString &type, const QString &message) {
   if (!loggingEnabled() || network.isEmpty() || channel.isEmpty())

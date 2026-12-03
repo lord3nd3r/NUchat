@@ -33,6 +33,9 @@ public:
 
     void handleMessage(IrcConnection *conn, const QString &sender, const QString &message);
 
+    // Full paths of the JavaScript files evaluated so far.
+    Q_INVOKABLE QStringList loadedScripts() const { return m_loadedFiles; }
+
 private slots:
     void onFileChanged(const QString &path);
     void onDirectoryChanged(const QString &path);

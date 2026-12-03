@@ -138,8 +138,12 @@ Dialog {
         txtCmdChar.text             = appSettings.value("adv/cmdChar", "/")
 
         // Plugin/Script dirs (tabs 14, 15)
-        txtPluginDir.text           = appSettings.value("plugin/directory", "~/.config/NUchat/plugins")
-        txtScriptDir.text           = appSettings.value("script/directory", "~/.config/NUchat/scripts")
+        txtPluginDir.text           = appSettings.value("plugin/directory", "")
+        txtScriptDir.text           = appSettings.value("script/directory", "")
+        if (txtPluginDir.text === "~/.config/NUchat/plugins") txtPluginDir.text = ""
+        if (txtScriptDir.text === "~/.config/NUchat/scripts") txtScriptDir.text = ""
+        refreshPlugins()
+        refreshScripts()
     }
 
     // Save all settings (called on OK)
@@ -178,6 +182,92 @@ Dialog {
 
     // helper: save a setting and sync immediately (for checkboxes, spinboxes, combos)
     function saveSetting(key, val) { appSettings.setValue(key, val); appSettings.sync() }
+
+    // ── Plugins and Scripts pages ──
+    function fileUrl(path) {
+        if (!path) return ""
+        var p = path.replace(/\\/g, "/")
+        return p.charAt(0) === "/" ? "file://" + p : "file:///" + p
+    }
+    function hasPy() { return typeof pyEngine !== 'undefined' && pyEngine !== null }
+    function hasLua() { return typeof luaEngine !== 'undefined' && luaEngine !== null }
+    function prefsMessage(text) { pluginScriptStatus.text = text }
+
+    function refreshPlugins() {
+        pluginModel.clear()
+        var list = pluginMgr.pluginList()
+        for (var i = 0; i < list.length; i++)
+            pluginModel.append({ name: list[i].name, version: list[i].version,
+                                 desc: list[i].description || list[i].file, path: list[i].path })
+        if (pluginView.currentIndex >= pluginModel.count) pluginView.currentIndex = pluginModel.count - 1
+    }
+    function refreshScripts() {
+        scriptModel.clear()
+        var i
+        if (hasPy()) {
+            var py = pyEngine.loadedScripts
+            for (i = 0; i < py.length; i++)
+                scriptModel.append({ name: py[i], engine: "Python", path: pyEngine.scriptPath(py[i]) })
+        }
+        if (hasLua()) {
+            var lua = luaEngine.loadedScripts
+            for (i = 0; i < lua.length; i++)
+                scriptModel.append({ name: lua[i], engine: "Lua", path: luaEngine.scriptPath(lua[i]) })
+        }
+        var js = scriptMgr ? scriptMgr.loadedScripts() : []
+        for (i = 0; i < js.length; i++)
+            scriptModel.append({ name: js[i].split(/[\\/]/).pop(), engine: "JavaScript", path: js[i] })
+        if (scriptView.currentIndex >= scriptModel.count) scriptView.currentIndex = scriptModel.count - 1
+    }
+    function selectedScript() {
+        return scriptView.currentIndex >= 0 && scriptView.currentIndex < scriptModel.count
+               ? scriptModel.get(scriptView.currentIndex) : null
+    }
+    function loadScriptPath(path) {
+        var lower = path.toLowerCase()
+        if (lower.endsWith(".py")) {
+            if (hasPy()) pyEngine.loadScript(path)
+            else { prefsMessage("Python support is not built in."); return }
+        } else if (lower.endsWith(".lua")) {
+            if (hasLua()) luaEngine.loadScript(path)
+            else { prefsMessage("Lua support is not built in."); return }
+        } else { prefsMessage("Choose a .py or .lua file."); return }
+        prefsMessage("Loaded " + path.split(/[\\/]/).pop())
+        refreshScripts()
+    }
+
+    Connections { target: pluginMgr; function onPluginsChanged() { dlg.refreshPlugins() } }
+    Connections {
+        target: dlg.hasPy() ? pyEngine : null
+        function onLoadedScriptsChanged() { dlg.refreshScripts() }
+    }
+    Connections {
+        target: dlg.hasLua() ? luaEngine : null
+        function onLoadedScriptsChanged() { dlg.refreshScripts() }
+    }
+
+    FileDialog {
+        id: pluginFileDialog
+        title: "Load Plugin"
+        nameFilters: ["Plugins (*.so *.dll *.dylib)", "All files (*)"]
+        currentFolder: dlg.fileUrl(userPluginsDir)
+        onAccepted: {
+            var err = pluginMgr.loadPlugin(ircManager.localPath(selectedFile))
+            dlg.prefsMessage(err === "" ? "Plugin loaded." : err)
+        }
+    }
+    FileDialog {
+        id: prefsScriptFileDialog
+        title: "Load Script"
+        nameFilters: ["Scripts (*.py *.lua)", "Python scripts (*.py)", "Lua scripts (*.lua)", "All files (*)"]
+        currentFolder: dlg.fileUrl(userScriptsDir)
+        onAccepted: dlg.loadScriptPath(ircManager.localPath(selectedFile))
+    }
+    FolderDialog {
+        id: dirPicker
+        property var targetField: null
+        onAccepted: if (targetField) targetField.text = ircManager.localPath(selectedFolder)
+    }
 
     background: Rectangle { color: "#2b2b2b"; border.color: "#555"; border.width: 1; radius: 6 }
     header: Rectangle {
@@ -932,52 +1022,82 @@ Dialog {
                     anchors.margins: 16
 
                     Text { text: "Plugins"; color: "#ddd"; font.pixelSize: 16; font.bold: true }
-                    Text { text: "Loaded plugins:"; color: "#aaa"; font.pixelSize: 12 }
+                    Text { text: "Loaded C++ plugins:"; color: "#aaa"; font.pixelSize: 12 }
                     Rectangle {
                         Layout.fillWidth: true; height: 160; color: "#1e1e1e"; border.color: "#404040"; radius: 3
                         ListView {
+                            id: pluginView
                             anchors.fill: parent; anchors.margins: 4; clip: true
-                            model: ListModel {
-                                ListElement { plugin: "ExamplePlugin"; version: "1.0"; desc: "Example NUchat plugin" }
-                            }
-                            delegate: RowLayout {
-                                required property string plugin
+                            model: ListModel { id: pluginModel }
+                            delegate: Rectangle {
+                                required property int index
+                                required property string name
                                 required property string version
                                 required property string desc
-                                width: parent ? parent.width : 0; height: 24; spacing: 8
-                                Text { text: plugin; color: "#569cd6"; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: 140 }
-                                Text { text: "v" + version; color: "#888"; font.pixelSize: 11; Layout.preferredWidth: 40 }
-                                Text { text: desc; color: "#ccc"; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                                width: pluginView.width; height: 24
+                                color: pluginView.currentIndex === index ? "#264f78" : "transparent"
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 4; spacing: 8
+                                    Text { text: name; color: "#569cd6"; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: 140; elide: Text.ElideRight }
+                                    Text { text: version ? "v" + version : ""; color: "#888"; font.pixelSize: 11; Layout.preferredWidth: 40 }
+                                    Text { text: desc; color: "#ccc"; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                                }
+                                MouseArea { anchors.fill: parent; onClicked: pluginView.currentIndex = index }
                             }
+                            Text { anchors.centerIn: parent; visible: pluginModel.count === 0; text: "No plugins loaded"; color: "#666"; font.pixelSize: 12 }
                         }
                     }
                     RowLayout {
                         spacing: 8
                         Button {
                             text: "Load Plugin..."
+                            onClicked: pluginFileDialog.open()
                             background: Rectangle { color: parent.down ? "#1177bb" : "#0e639c"; radius: 3 }
                             contentItem: Text { text: "Load Plugin..."; color: "#fff"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                         Button {
                             text: "Unload"
-                            background: Rectangle { color: parent.down ? "#555" : "#444"; radius: 3 }
-                            contentItem: Text { text: "Unload"; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            enabled: pluginView.currentIndex >= 0 && pluginView.currentIndex < pluginModel.count
+                            onClicked: {
+                                var err = pluginMgr.unloadPlugin(pluginModel.get(pluginView.currentIndex).path)
+                                dlg.prefsMessage(err === "" ? "Plugin unloaded." : err)
+                            }
+                            background: Rectangle { color: parent.enabled ? (parent.down ? "#555" : "#444") : "#333"; radius: 3 }
+                            contentItem: Text { text: "Unload"; color: parent.enabled ? "#ccc" : "#666"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                         Button {
                             text: "Reload"
+                            enabled: pluginView.currentIndex >= 0 && pluginView.currentIndex < pluginModel.count
+                            onClicked: {
+                                var err = pluginMgr.reloadPlugin(pluginModel.get(pluginView.currentIndex).path)
+                                dlg.prefsMessage(err === "" ? "Plugin reloaded." : err)
+                            }
+                            background: Rectangle { color: parent.enabled ? (parent.down ? "#555" : "#444") : "#333"; radius: 3 }
+                            contentItem: Text { text: "Reload"; color: parent.enabled ? "#ccc" : "#666"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                        Button {
+                            text: "Open Folder"
+                            onClicked: Qt.openUrlExternally(dlg.fileUrl(userPluginsDir))
                             background: Rectangle { color: parent.down ? "#555" : "#444"; radius: 3 }
-                            contentItem: Text { text: "Reload"; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            contentItem: Text { text: "Open Folder"; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                     }
-                    Text { text: "Plugins load from the application directory. This path is not used."; color: "#888"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Text { text: pluginScriptStatus.text; visible: text !== ""; color: "#9cdcfe"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Text { text: "Plugins load at startup from this folder and from the folders NUchat is installed in. Leave it empty for the default (" + userPluginsDir + "). A change takes effect the next time NUchat starts."; color: "#888"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     RowLayout {
                         spacing: 8
-                        enabled: false
-                        Text { text: "Plugin directory:"; color: "#666"; font.pixelSize: 12 }
+                        Text { text: "Plugin folder:"; color: "#ccc"; font.pixelSize: 12 }
                         TextField {
                             id: txtPluginDir
-                            Layout.fillWidth: true; text: "Application directory"; color: "#666"; font.pixelSize: 12; readOnly: true
-                            background: Rectangle { color: "#2a2a2a"; border.color: "#444"; radius: 2 }
+                            Layout.fillWidth: true; placeholderText: userPluginsDir; placeholderTextColor: "#666"
+                            color: "#ddd"; font.pixelSize: 12
+                            background: Rectangle { color: "#333"; border.color: "#555"; radius: 2 }
+                        }
+                        Button {
+                            text: "Browse..."
+                            onClicked: { dirPicker.targetField = txtPluginDir; dirPicker.currentFolder = dlg.fileUrl(userPluginsDir); dirPicker.open() }
+                            background: Rectangle { color: parent.down ? "#555" : "#444"; radius: 3 }
+                            contentItem: Text { text: "Browse..."; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                     }
                 }
@@ -992,38 +1112,100 @@ Dialog {
                     anchors.margins: 16
 
                     Text { text: "Scripts"; color: "#ddd"; font.pixelSize: 16; font.bold: true }
-                    Text { text: "JavaScript scripts loaded by the scripting engine:"; color: "#aaa"; font.pixelSize: 12 }
+                    Text {
+                        text: "Loaded scripts (" + [dlg.hasPy() ? "Python" : "", dlg.hasLua() ? "Lua" : "", "JavaScript"].filter(function(x) { return x !== "" }).join(", ") + "):"
+                        color: "#aaa"; font.pixelSize: 12
+                    }
                     Rectangle {
-                        Layout.fillWidth: true; height: 140; color: "#1e1e1e"; border.color: "#404040"; radius: 3
-                        Text { anchors.centerIn: parent; text: "No scripts loaded"; color: "#666"; font.pixelSize: 12 }
+                        Layout.fillWidth: true; height: 160; color: "#1e1e1e"; border.color: "#404040"; radius: 3
+                        ListView {
+                            id: scriptView
+                            anchors.fill: parent; anchors.margins: 4; clip: true
+                            model: ListModel { id: scriptModel }
+                            delegate: Rectangle {
+                                required property int index
+                                required property string name
+                                required property string engine
+                                required property string path
+                                width: scriptView.width; height: 24
+                                color: scriptView.currentIndex === index ? "#264f78" : "transparent"
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 4; spacing: 8
+                                    Text { text: name; color: "#569cd6"; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: 160; elide: Text.ElideRight }
+                                    Text { text: engine; color: "#888"; font.pixelSize: 11; Layout.preferredWidth: 70 }
+                                    Text { text: path; color: "#aaa"; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                                }
+                                MouseArea { anchors.fill: parent; onClicked: scriptView.currentIndex = index }
+                            }
+                            Text { anchors.centerIn: parent; visible: scriptModel.count === 0; text: "No scripts loaded"; color: "#666"; font.pixelSize: 12 }
+                        }
                     }
                     RowLayout {
                         spacing: 8
                         Button {
                             text: "Load Script..."
-                            background: Rectangle { color: parent.down ? "#1177bb" : "#0e639c"; radius: 3 }
-                            contentItem: Text { text: "Load Script..."; color: "#fff"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            enabled: dlg.hasPy() || dlg.hasLua()
+                            onClicked: prefsScriptFileDialog.open()
+                            background: Rectangle { color: parent.enabled ? (parent.down ? "#1177bb" : "#0e639c") : "#333"; radius: 3 }
+                            contentItem: Text { text: "Load Script..."; color: parent.enabled ? "#fff" : "#666"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                         Button {
                             text: "Unload"
-                            background: Rectangle { color: parent.down ? "#555" : "#444"; radius: 3 }
-                            contentItem: Text { text: "Unload"; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            // JavaScript scripts cannot be unloaded while NUchat runs.
+                            enabled: dlg.selectedScript() !== null && dlg.selectedScript().engine !== "JavaScript"
+                            onClicked: {
+                                var s = dlg.selectedScript()
+                                if (s.engine === "Python") pyEngine.unloadScript(s.name)
+                                else luaEngine.unloadScript(s.name)
+                                dlg.prefsMessage("Unloaded " + s.name)
+                                dlg.refreshScripts()
+                            }
+                            background: Rectangle { color: parent.enabled ? (parent.down ? "#555" : "#444") : "#333"; radius: 3 }
+                            contentItem: Text { text: "Unload"; color: parent.enabled ? "#ccc" : "#666"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                         Button {
-                            text: "Open Script Editor"
+                            text: "Reload"
+                            enabled: dlg.selectedScript() !== null && dlg.selectedScript().engine !== "JavaScript"
+                            onClicked: {
+                                var s = dlg.selectedScript()
+                                if (s.engine === "Python") pyEngine.reloadScript(s.name)
+                                else luaEngine.reloadScript(s.name)
+                                dlg.prefsMessage("Reloaded " + s.name)
+                                dlg.refreshScripts()
+                            }
+                            background: Rectangle { color: parent.enabled ? (parent.down ? "#555" : "#444") : "#333"; radius: 3 }
+                            contentItem: Text { text: "Reload"; color: parent.enabled ? "#ccc" : "#666"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                        Button {
+                            text: "Open in Editor"
+                            enabled: dlg.selectedScript() !== null
+                            onClicked: Qt.openUrlExternally(dlg.fileUrl(dlg.selectedScript().path))
+                            background: Rectangle { color: parent.enabled ? (parent.down ? "#555" : "#444") : "#333"; radius: 3 }
+                            contentItem: Text { text: "Open in Editor"; color: parent.enabled ? "#ccc" : "#666"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                        Button {
+                            text: "Open Folder"
+                            onClicked: Qt.openUrlExternally(dlg.fileUrl(userScriptsDir))
                             background: Rectangle { color: parent.down ? "#555" : "#444"; radius: 3 }
-                            contentItem: Text { text: "Open Script Editor"; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            contentItem: Text { text: "Open Folder"; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                     }
-                    Text { text: "Scripts load from the application script directory. This path is not used."; color: "#888"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Text { id: pluginScriptStatus; text: ""; visible: text !== ""; color: "#9cdcfe"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Text { text: "Python, Lua and JavaScript scripts in this folder load at startup, and edited files reload when saved. Leave it empty for the default (" + userScriptsDir + "). A change takes effect the next time NUchat starts. Open in Editor uses your system's default app for the file."; color: "#888"; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     RowLayout {
                         spacing: 8
-                        enabled: false
-                        Text { text: "Script directory:"; color: "#666"; font.pixelSize: 12 }
+                        Text { text: "Script folder:"; color: "#ccc"; font.pixelSize: 12 }
                         TextField {
                             id: txtScriptDir
-                            Layout.fillWidth: true; text: "Application directory"; color: "#666"; font.pixelSize: 12; readOnly: true
-                            background: Rectangle { color: "#2a2a2a"; border.color: "#444"; radius: 2 }
+                            Layout.fillWidth: true; placeholderText: userScriptsDir; placeholderTextColor: "#666"
+                            color: "#ddd"; font.pixelSize: 12
+                            background: Rectangle { color: "#333"; border.color: "#555"; radius: 2 }
+                        }
+                        Button {
+                            text: "Browse..."
+                            onClicked: { dirPicker.targetField = txtScriptDir; dirPicker.currentFolder = dlg.fileUrl(userScriptsDir); dirPicker.open() }
+                            background: Rectangle { color: parent.down ? "#555" : "#444"; radius: 3 }
+                            contentItem: Text { text: "Browse..."; color: "#ccc"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                     }
 

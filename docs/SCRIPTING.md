@@ -2,7 +2,7 @@
 
 NUchat provides a **HexChat-style scripting API** for both Python and Lua.
 It covers the calls most scripts use. It is not a full HexChat runtime; see [Current limitations](#current-limitations).
-Scripts are loaded automatically from `~/.config/NUchat/scripts/` on startup.
+Scripts are loaded automatically from the scripts folder on startup. That is `~/.config/NUchat/scripts/` on Linux unless you choose another folder in Preferences > Scripts (it takes effect at the next start). **Scripts → Open Scripts Folder** opens it.
 A change on disk reloads the file. Lua drops that script's hooks first; Python hot reload does not. See [Hot Reloading](#hot-reloading).
 
 ---
@@ -430,13 +430,13 @@ There are no `/LOAD`, `/UNLOAD`, or `/RELOAD` commands. Those names are forwarde
 | Surface | What it does |
 |---------|----------------|
 | **Scripts → Loaded Scripts...** and **View → Plugins and Scripts...** | Open the Scripts dialog |
-| **Scripts → Load Script...** and the dialog's **Load...** | Python only. Title "Load Python Script", filter `*.py`, `pyEngine.loadScript`. There is no Lua file picker |
-| **Scripts → Reload All Scripts** | `pyEngine.reloadAll()` only |
-| Dialog **Reload** | Python: `reloadScript`. Lua: `unloadScript` then `loadScript` of `scriptsDirectory/filename` |
+| **Scripts → Load Script...** and the dialog's **Load...** | Pick a `.py` or `.lua` file. Python files go to the Python engine, Lua files to the Lua engine. The file can be anywhere |
+| **Scripts → Reload All Scripts** | Reloads all Python and Lua scripts |
+| Dialog **Reload** | Unloads the script's hooks and runs it again from the file it was loaded from (Python `reloadScript`, Lua `reloadScript`) |
 | Dialog **Reload All** | `pyEngine.reloadAll()` and `luaEngine.reloadAll()` |
 | Dialog **Unload** | Unloads the selected Python or Lua script |
-| **Scripts → Open Scripts Folder** | Python scripts directory when Python is built in. The dialog's Open Folder falls back to the Lua directory |
-| Preferences → Scripts buttons | Load, Unload, and Open Script Editor have no handlers. The list is a static label |
+| **Scripts → Open Scripts Folder** and the dialog's **Open Folder** | Opens the scripts folder, with or without Python built in |
+| Preferences → Scripts | Lists Python, Lua and JavaScript scripts. Load Script, Unload, Reload, Open in Editor (system default app) and Open Folder. Also sets the scripts folder |
 
 The Scripts dialog lists loaded Python and Lua files. Python rows show `__module_name__`, version, and description. Lua rows show the filename: the Lua engine never fills its info map. The hook total under the list is Python's `hookCount()` only. Lua hooks are not included, and the count is not per script.
 
@@ -444,7 +444,7 @@ The Scripts dialog lists loaded Python and Lua files. Python rows show `__module
 
 ## Hot Reloading
 
-NUchat watches `~/.config/NUchat/scripts/` for file changes.
+NUchat watches the scripts folder for file changes.
 
 Lua reloads a changed `.lua` file by unloading that script first, which drops its hooks, then running it again. A new `.lua` file that appears in the directory is loaded.
 

@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QPluginLoader>
 #include <QSet>
 #include <QStandardPaths>
@@ -97,6 +98,94 @@ static const QStringList kPluginExtensions =
     {"*.so"};
 #endif
 
+QString PluginManager::loadOne(const QString &filePath) {
+    const QString file = QFileInfo(filePath).fileName();
+    QString canon = QFileInfo(filePath).canonicalFilePath();
+    if (canon.isEmpty())
+        canon = QFileInfo(filePath).absoluteFilePath();
+    if (paths.contains(canon))
+        return file + QStringLiteral(" is already loaded");
+
+    // Not parented: ~QPluginLoader does not unload, so the instance
+    // stays valid until we delete it below. Parenting plus an
+    // explicit delete would be easy to get wrong at shutdown.
+    auto *loader = new QPluginLoader(filePath);
+    const QString iid = loader->metaData().value(QStringLiteral("IID")).toString();
+    if (iid != QLatin1String(PluginInterface_iid)) {
+        delete loader;
+        return QStringLiteral("Skipping %1 - IID mismatch (got %2)").arg(file, iid);
+    }
+
+    QObject *plugin = loader->instance();
+    if (!plugin) {
+        const QString why = loader->errorString();
+        delete loader;
+        return QStringLiteral("Failed to load %1: %2").arg(file, why);
+    }
+
+    auto *pi = qobject_cast<PluginInterface *>(plugin);
+    if (!pi) {
+        loader->unload();
+        delete loader;
+        return QStringLiteral("Skipping %1 - does not implement PluginInterface").arg(file);
+    }
+
+    pi->initialize(this);
+    plugins.append(pi);
+    loaders.append(loader);
+    paths.append(canon);
+    emit pluginsChanged();
+    return QString();
+}
+
+QVariantList PluginManager::pluginList() const {
+    QVariantList out;
+    for (int i = 0; i < loaders.size(); ++i) {
+        const QJsonObject meta =
+            loaders[i]->metaData().value(QStringLiteral("MetaData")).toObject();
+        QVariantMap m;
+        m[QStringLiteral("path")] = paths.value(i);
+        m[QStringLiteral("file")] = QFileInfo(paths.value(i)).fileName();
+        const QString name = meta.value(QStringLiteral("name")).toString();
+        m[QStringLiteral("name")] = name.isEmpty() ? QFileInfo(paths.value(i)).completeBaseName() : name;
+        m[QStringLiteral("version")] = meta.value(QStringLiteral("version")).toString();
+        m[QStringLiteral("description")] = meta.value(QStringLiteral("description")).toString();
+        out << m;
+    }
+    return out;
+}
+
+QString PluginManager::loadPlugin(const QString &path) {
+    if (!QFileInfo::exists(path))
+        return QStringLiteral("File not found: ") + path;
+    return loadOne(path);
+}
+
+QString PluginManager::unloadPlugin(const QString &path) {
+    QString canon = QFileInfo(path).canonicalFilePath();
+    if (canon.isEmpty())
+        canon = QFileInfo(path).absoluteFilePath();
+    const int i = paths.indexOf(canon);
+    if (i < 0)
+        return QStringLiteral("Not loaded: ") + path;
+    // Same order as the destructor: the object goes while its library is
+    // still mapped, then the library.
+    delete plugins.takeAt(i);
+    QPluginLoader *loader = loaders.takeAt(i);
+    paths.removeAt(i);
+    loader->unload();
+    delete loader;
+    emit pluginsChanged();
+    return QString();
+}
+
+QString PluginManager::reloadPlugin(const QString &path) {
+    const QString err = unloadPlugin(path);
+    if (!err.isEmpty())
+        return err;
+    return loadOne(path);
+}
+
 void PluginManager::loadPlugins(const QString &directory) {
     loadPlugins(QStringList{directory});
 }
@@ -118,38 +207,11 @@ void PluginManager::loadPlugins(const QStringList &directories) {
                 continue;
             seen.insert(canon);
 
-            // Not parented: ~QPluginLoader does not unload, so the instance
-            // stays valid until we delete it below. Parenting plus an
-            // explicit delete would be easy to get wrong at shutdown.
-            auto *loader = new QPluginLoader(filePath);
-            const QString iid = loader->metaData().value(QStringLiteral("IID")).toString();
-            if (iid != QLatin1String(PluginInterface_iid)) {
-                qWarning() << "[Plugins] Skipping" << file
-                           << "- IID mismatch (got" << iid << ")";
-                delete loader;
+            const QString err = loadOne(filePath);
+            if (!err.isEmpty()) {
+                qWarning() << "[Plugins]" << err;
                 continue;
             }
-
-            QObject *plugin = loader->instance();
-            if (!plugin) {
-                qWarning() << "[Plugins] Failed to load" << file << ":"
-                           << loader->errorString();
-                delete loader;
-                continue;
-            }
-
-            auto *pi = qobject_cast<PluginInterface *>(plugin);
-            if (!pi) {
-                qWarning() << "[Plugins] Skipping" << file
-                           << "- does not implement PluginInterface";
-                loader->unload();
-                delete loader;
-                continue;
-            }
-
-            pi->initialize(this);
-            plugins.append(pi);
-            loaders.append(loader);
             ++loaded;
             qDebug() << "[Plugins] Loaded" << file << "from" << directory;
         }

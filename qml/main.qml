@@ -6,6 +6,42 @@ import QtQuick.Dialogs
 
 ApplicationWindow {
     id: root
+
+    // ── Scripts and buffers (shared by menus and dialogs) ──
+    function fileUrl(path) {
+        if (!path) return ""
+        var p = path.replace(/\\/g, "/")
+        return p.charAt(0) === "/" ? "file://" + p : "file:///" + p
+    }
+    // Load a .py or .lua file into the matching engine.
+    function loadScriptFile(path) {
+        if (!path) return
+        var lower = path.toLowerCase()
+        if (lower.endsWith(".py")) {
+            if (typeof pyEngine !== 'undefined' && pyEngine !== null) pyEngine.loadScript(path)
+            else msgModel.addMessage("error", "This NUchat was built without Python support: " + path)
+        } else if (lower.endsWith(".lua")) {
+            if (typeof luaEngine !== 'undefined' && luaEngine !== null) {
+                var name = path.split(/[\\/]/).pop()
+                luaEngine.loadScript(path)
+                if (luaEngine.loadedScripts.indexOf(name) !== -1)
+                    msgModel.addMessage("system", "Loaded: " + name)
+            } else msgModel.addMessage("error", "This NUchat was built without Lua support: " + path)
+        } else {
+            msgModel.addMessage("error", "Not a Python (.py) or Lua (.lua) script: " + path)
+        }
+    }
+    function reloadAllScripts() {
+        var engines = []
+        if (typeof pyEngine !== 'undefined' && pyEngine !== null) { pyEngine.reloadAll(); engines.push("Python") }
+        if (typeof luaEngine !== 'undefined' && luaEngine !== null) { luaEngine.reloadAll(); engines.push("Lua") }
+        msgModel.addMessage("system", engines.length ? "Reloaded " + engines.join(" and ") + " scripts"
+                                                     : "No script engines are built in")
+    }
+    function openSaveBuffer() {
+        saveBufferDialog.selectedFile = fileUrl(homeDir + "/" + ircManager.activeBufferFileName())
+        saveBufferDialog.open()
+    }
     visible: true
     width: appSettings.value("window/width", 950)
     height: appSettings.value("window/height", 650)
@@ -466,7 +502,7 @@ ApplicationWindow {
             Action { text: "Ban List...";             onTriggered: banListDialog.open() }
             MenuSeparator {}
             Action { text: "Clear Buffer";            onTriggered: msgModel.clear() }
-            Action { text: "Save Buffer...";          onTriggered: msgModel.addMessage("system", "Buffer save not yet implemented") }
+            Action { text: "Save Buffer...";          onTriggered: root.openSaveBuffer() }
             MenuSeparator {}
             Action { text: "Invite User...";          onTriggered: inviteDialog.open() }
             Action { text: "Op User";                 onTriggered: { if (currentChannel !== "") forEachSelectedNick(function(n) { ircManager.sendRawCommand("MODE " + currentChannel + " +o " + n) }) } }
@@ -574,9 +610,9 @@ ApplicationWindow {
             Action { text: "Loaded Scripts..."; onTriggered: scriptsDialog.open() }
             MenuSeparator {}
             Action { text: "Load Script..."; onTriggered: scriptFileDialog.open() }
-            Action { text: "Reload All Scripts"; onTriggered: { if (typeof pyEngine !== 'undefined') pyEngine.reloadAll() } }
+            Action { text: "Reload All Scripts"; onTriggered: root.reloadAllScripts() }
             MenuSeparator {}
-            Action { text: "Open Scripts Folder"; onTriggered: { if (typeof pyEngine !== 'undefined') pyEngine.openScriptsFolder() } }
+            Action { text: "Open Scripts Folder"; onTriggered: Qt.openUrlExternally(root.fileUrl(userScriptsDir)) }
         }
 
         // ═══ Services ═══
@@ -2100,7 +2136,7 @@ ApplicationWindow {
         Action { text: "Ban List...";             onTriggered: banListDialog.open() }
         MenuSeparator {}
         Action { text: "Clear Buffer";            onTriggered: msgModel.clear() }
-        Action { text: "Save Buffer...";          onTriggered: msgModel.addMessage("system", "Buffer save not yet implemented") }
+        Action { text: "Save Buffer...";          onTriggered: root.openSaveBuffer() }
         MenuSeparator {}
         Action { text: "Invite User...";          onTriggered: inviteDialog.open() }
         Action { text: "Part Channel";            onTriggered: { if (currentChannel !== "") ircManager.partChannel(currentChannel, "") } }
@@ -2450,19 +2486,38 @@ ApplicationWindow {
         onDone: { /* nothing extra needed */ }
     }
 
-    // ── Native file browser for loading Python scripts ──
+    // ── Native file browser for loading Python or Lua scripts ──
     FileDialog {
         id: scriptFileDialog
-        title: "Load Python Script"
-        nameFilters: ["Python scripts (*.py)", "All files (*)"]
-        currentFolder: (typeof pyEngine !== 'undefined' && pyEngine !== null) ? "file://" + pyEngine.scriptsDirectory : ""
+        title: "Load Script"
+        nameFilters: ["Scripts (*.py *.lua)", "Python scripts (*.py)", "Lua scripts (*.lua)", "All files (*)"]
+        currentFolder: root.fileUrl(userScriptsDir)
+        onAccepted: root.loadScriptFile(ircManager.localPath(selectedFile))
+    }
+
+    // Script engine messages (loaded, unloaded, errors) go to the open buffer.
+    Connections {
+        target: (typeof pyEngine !== 'undefined' && pyEngine !== null) ? pyEngine : null
+        function onScriptMessage(msg) { msgModel.addMessage("system", msg) }
+    }
+    Connections {
+        target: (typeof luaEngine !== 'undefined' && luaEngine !== null) ? luaEngine : null
+        function onScriptMessage(msg) { msgModel.addMessage("system", msg) }
+    }
+
+    // ── Save Buffer: the open buffer as plain text with timestamps ──
+    FileDialog {
+        id: saveBufferDialog
+        title: "Save Buffer"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "txt"
+        nameFilters: ["Text files (*.txt)", "All files (*)"]
         onAccepted: {
-            if (typeof pyEngine !== 'undefined') {
-                var path = selectedFile.toString()
-                // Strip file:// prefix
-                if (path.startsWith("file://")) path = path.substring(7)
-                pyEngine.loadScript(path)
-            }
+            var err = ircManager.saveActiveBuffer(selectedFile)
+            if (err === "")
+                msgModel.addMessage("system", "Buffer saved to " + ircManager.localPath(selectedFile))
+            else
+                msgModel.addMessage("error", "Could not save the buffer: " + err)
         }
     }
 

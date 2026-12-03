@@ -2034,6 +2034,67 @@ bool IRCConnectionManager::ctcpRepliesEnabled() const {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  Save Buffer
+// ═══════════════════════════════════════════════════════════════════
+
+QString IRCConnectionManager::localPath(const QUrl &url) const {
+  if (url.isLocalFile())
+    return url.toLocalFile();
+  return url.toString();
+}
+
+QString IRCConnectionManager::bufferPlainText(const QString &server,
+                                              const QString &channel) const {
+  QString out;
+  const auto it = m_history.constFind(ChannelKey{server, channel});
+  if (it == m_history.constEnd())
+    return out;
+  for (const StoredMessage &m : *it) {
+    if (m.type == QLatin1String("embed"))
+      continue; // inline image HTML, not text
+    const QDateTime when = QDateTime::fromString(m.timestamp, Qt::ISODate);
+    const QString stamp = when.isValid()
+                              ? when.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
+                              : m.timestamp;
+    if (!stamp.isEmpty())
+      out += QLatin1Char('[') + stamp + QStringLiteral("] ");
+    out += Logger::plainText(m.text) + QLatin1Char('\n');
+  }
+  return out;
+}
+
+QString IRCConnectionManager::saveActiveBuffer(const QUrl &fileUrl) {
+  const QString path = localPath(fileUrl);
+  if (path.isEmpty())
+    return QStringLiteral("No file chosen");
+  if (m_activeServer.isEmpty())
+    return QStringLiteral("No buffer is open");
+  QFile f(path);
+  if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+    return f.errorString();
+  const QByteArray data =
+      bufferPlainText(m_activeServer, m_activeChannel.isEmpty() ? m_activeServer
+                                                                : m_activeChannel)
+          .toUtf8();
+  if (f.write(data) != data.size())
+    return f.errorString();
+  f.close();
+  return QString();
+}
+
+QString IRCConnectionManager::activeBufferFileName() const {
+  QString name = m_activeChannel.isEmpty() || ircSame(m_activeChannel, m_activeServer)
+                     ? m_activeServer
+                     : m_activeServer + QLatin1Char('-') + m_activeChannel;
+  // Characters that are awkward or invalid in file names.
+  static const QRegularExpression bad(QStringLiteral("[\\\\/:*?\"<>|\\s]"));
+  name.replace(bad, QStringLiteral("_"));
+  if (name.isEmpty())
+    name = QStringLiteral("buffer");
+  return name + QStringLiteral(".txt");
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  Auto-Reconnect
 // ═══════════════════════════════════════════════════════════════════
 

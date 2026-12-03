@@ -91,7 +91,9 @@ private slots:
     void testScriptDirectoriesFindHello();
     void testJsOnMessageGetsPrivmsgText();
     void testExamplePluginLoadsAndHandlesHello();
+    void testPluginListUnloadReload();
 #ifdef HAVE_LUA
+    void testLuaReloadUsesOriginalPath();
     void testLuaServerHooksMatchTagsAndPing();
     void testLuaPriorityAndEatPlugin();
     void testLuaUnhookDuringServerHook();
@@ -249,6 +251,42 @@ void TestPlugins::testExamplePluginLoadsAndHandlesHello()
     mgr.onMessage(&conn, "PING :x");
 }
 
+void TestPlugins::testPluginListUnloadReload()
+{
+    PluginManager mgr;
+    const QString dir = QStringLiteral(NUCHAT_PLUGIN_BUILD_DIR);
+    QSignalSpy changed(&mgr, &PluginManager::pluginsChanged);
+    mgr.loadPlugins(dir);
+    QCOMPARE(mgr.loadedCount(), 1);
+    QVERIFY(changed.count() >= 1);
+    const QVariantList list = mgr.pluginList();
+    QCOMPARE(list.size(), 1);
+    const QVariantMap entry = list.first().toMap();
+    const QString path = entry.value("path").toString();
+    QVERIFY(QFileInfo::exists(path));
+    QVERIFY(!entry.value("name").toString().isEmpty());
+    QVERIFY(!entry.value("file").toString().isEmpty());
+
+    // Loading the same file twice is refused.
+    QVERIFY(!mgr.loadPlugin(path).isEmpty());
+    QVERIFY(!mgr.loadPlugin(dir + "/no-such-plugin.so").isEmpty());
+    QCOMPARE(mgr.loadedCount(), 1);
+
+    QCOMPARE(mgr.reloadPlugin(path), QString());
+    QCOMPARE(mgr.loadedCount(), 1);
+    QVERIFY(mgr.handleUserCommand("hello", {}, nullptr));
+
+    QCOMPARE(mgr.unloadPlugin(path), QString());
+    QCOMPARE(mgr.loadedCount(), 0);
+    QVERIFY(mgr.pluginList().isEmpty());
+    QVERIFY(!mgr.handleUserCommand("hello", {}, nullptr));
+    QVERIFY(!mgr.unloadPlugin(path).isEmpty());
+
+    QCOMPARE(mgr.loadPlugin(path), QString());
+    QCOMPARE(mgr.loadedCount(), 1);
+    QVERIFY(mgr.handleUserCommand("hello", {}, nullptr));
+}
+
 #ifdef HAVE_LUA
 static QString writeTempScript(QTemporaryDir &dir, const char *name, const char *body)
 {
@@ -284,6 +322,34 @@ void TestPlugins::testLuaServerHooksMatchTagsAndPing()
     QCOMPARE(engine.handleServerLine(nullptr, "PING :irc.example.net"), NUCHAT_EAT_ALL);
     QCOMPARE(engine.handleServerLine(nullptr, ":n!u@h NOTICE #c :x"), NUCHAT_EAT_NONE);
     QCOMPARE(engine.handleCommand("hello", {}), NUCHAT_EAT_NONE);
+}
+
+void TestPlugins::testLuaReloadUsesOriginalPath()
+{
+    // A script loaded from outside the scripts folder must reload from where
+    // it came from, and Reload All must keep it.
+    QTemporaryDir elsewhere;
+    QTemporaryDir scriptsDir;
+    QVERIFY(elsewhere.isValid() && scriptsDir.isValid());
+    const QString path = writeTempScript(elsewhere, "outside.lua",
+        "hexchat.hook_command('outside', function() return hexchat.EAT_ALL end)\n");
+    QVERIFY(!path.isEmpty());
+
+    LuaScriptEngine engine(nullptr);
+    engine.loadScripts(scriptsDir.path());
+    engine.loadScript(path);
+    QCOMPARE(engine.loadedScripts(), QStringList() << "outside.lua");
+    QCOMPARE(engine.scriptPath("outside.lua"), QFileInfo(path).absoluteFilePath());
+    QCOMPARE(engine.hookCount(), 1);
+
+    engine.reloadScript("outside.lua");
+    QCOMPARE(engine.loadedScripts(), QStringList() << "outside.lua");
+    QCOMPARE(engine.hookCount(), 1); // old hooks dropped, new ones added
+
+    engine.reloadAll();
+    QCOMPARE(engine.loadedScripts(), QStringList() << "outside.lua");
+    QCOMPARE(engine.hookCount(), 1);
+    QCOMPARE(engine.handleCommand("outside", {}), NUCHAT_EAT_ALL);
 }
 
 void TestPlugins::testLuaPriorityAndEatPlugin()

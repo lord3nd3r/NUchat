@@ -2,6 +2,18 @@
 
 All notable changes to NUchat are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Save Buffer (File menu and the tab context menu) writes the open buffer to a text file you choose: one line per message with a date and time, IRC colors and formatting stripped.
+- Preferences > Plugins lists the loaded plugins and can load a plugin file, and unload or reload the selected plugin. Preferences > Scripts lists the loaded Python, Lua and JavaScript scripts and can load, unload, reload and open them in your editor.
+- The plugin and script folder fields in Preferences now work: they choose the folders NUchat loads from at the next start (empty means the default).
+
+### Fixed
+- Scripts > Load Script accepts Lua (`.lua`) as well as Python (`.py`) and sends each to the right engine. Reload All Scripts reloads Lua too, and Open Scripts Folder works without Python built in.
+- A script loaded from outside the scripts folder now reloads from where it came from.
+- Script load, unload and error messages are shown in the open buffer instead of being dropped.
+
 ## [1.7.6] — 2026-12-02
 
 ### Added

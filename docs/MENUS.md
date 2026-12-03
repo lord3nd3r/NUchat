@@ -54,7 +54,7 @@ Complete reference for all menu bar items, context menus, and dialogs.
 | Channel Modes | View/set channel modes |
 | Ban List | View channel bans |
 | Clear Buffer | Clear the chat buffer |
-| Save Buffer | Placeholder. Prints "Buffer save not yet implemented" |
+| Save Buffer | Saves the open buffer as plain text through a file dialog. One line per message with a `[yyyy-MM-dd HH:mm:ss]` timestamp. IRC colors and formatting are stripped and inline images are left out |
 | Invite User | Invite a user to the channel |
 | Op / DeOp / Voice / DeVoice | Change user modes |
 | Kick / Ban / Kick+Ban | Remove users |
@@ -89,9 +89,9 @@ Complete reference for all menu bar items, context menus, and dialogs.
 | Item | Description |
 |------|-------------|
 | Loaded Scripts | Open the Scripts dialog (Python and Lua) |
-| Load Script | Python only. The dialog is titled "Load Python Script", filters `*.py`, and calls `pyEngine.loadScript`. Lua files dropped here are still passed to Python |
-| Reload All Scripts | Calls `pyEngine.reloadAll()` only. Lua scripts are not reloaded. The Scripts dialog's Reload All button reloads both engines |
-| Open Scripts Folder | Opens the Python engine's scripts directory when Python is built in |
+| Load Script | Opens a "Load Script" file dialog for `.py` and `.lua` files. `.py` goes to the Python engine and `.lua` to the Lua engine. If that engine is not built in, the buffer says so |
+| Reload All Scripts | Reloads every Python and Lua script, each from the file it was loaded from |
+| Open Scripts Folder | Opens the user scripts folder (Preferences > Scripts). Works without Python built in |
 
 ### Window
 
@@ -218,7 +218,7 @@ Appears when right-clicking a URL in the chat area.
 | **Auto-Replace** | Pattern/replacement rules for outgoing text. |
 | **URL Handlers** | Clickable URLs. Auto-grab. Custom browser command. Inline image previews are off by default (http/https only, 15 MB limit). Private and special-use addresses are blocked, including after a redirect. A configured proxy that cannot be applied skips the fetch. |
 | **Text Events** | Format strings for join, part, quit, kick, nick change, topic, action, notice, CTCP. |
-| **Plugins** | The list is a static placeholder (`ExamplePlugin`). Load, Unload, and Reload have no handlers. The directory field is disabled. Saving Preferences still writes `plugin/directory`. The loader scans that key when it is non-empty. |
-| **Scripts** | The list is a static "No scripts loaded" label. Load, Unload, and Open Script Editor have no handlers. The directory field is disabled. `script/directory` is written on OK and is not read. Python and Lua load `~/.config/NUchat/scripts/`. The working controls are the Scripts menu and the Scripts dialog. The migration wizard button on this tab does open the wizard. |
+| **Plugins** | Lists the loaded C++ plugins (name, version and description from the plugin's metadata JSON when it has one, otherwise the file name). **Load Plugin...** loads a `.so`/`.dll`/`.dylib` now. **Unload** and **Reload** act on the selected plugin. **Open Folder** opens the plugin folder. The **Plugin folder** field (`plugin/directory`, empty means the default, `~` is your home folder) is scanned first at the next start. |
+| **Scripts** | Lists the loaded Python, Lua and JavaScript scripts with their engine and path. **Load Script...** takes `.py` or `.lua`. **Unload** and **Reload** act on the selected Python or Lua script (JavaScript files cannot be unloaded while NUchat runs; they reload when the file is saved). **Open in Editor** opens the script in the system's default app for that file type. **Open Folder** opens the scripts folder. The **Script folder** field (`script/directory`, empty means the default) is where Python, Lua and user JavaScript scripts load from at the next start. The migration wizard button opens the HexChat wizard. |
 | **Advanced** | Encoding, IPv6, identify-before-join, turning CAP off, and the command character are disabled. CAP stays on. Perform commands are read. Raw IRC in the server tab is `adv/showRawIRC`. "Reply to CTCP requests" (`adv/ctcpReplies`, on by default) turns the automatic VERSION, PING and TIME replies on or off. |
 | **Shortcuts** | Edits the `shortcut/*` sequences listed in [COMMANDS.md](COMMANDS.md). Clear a field to disable that shortcut. |

@@ -374,6 +374,7 @@ void LuaScriptEngine::loadSingleScript(const QString &path)
         lua_pop(m_L, 1);
     } else {
         m_loadedScripts.append(filename);
+        m_scriptPaths[filename] = fi.absoluteFilePath();
         qDebug() << "Lua script loaded:" << filename;
     }
 
@@ -397,15 +398,40 @@ void LuaScriptEngine::unloadScript(const QString &filename)
     emit loadedScriptsChanged();
 }
 
+QString LuaScriptEngine::scriptPath(const QString &filename) const
+{
+    return m_scriptPaths.value(filename, QDir(m_directory).filePath(filename));
+}
+
+void LuaScriptEngine::reloadScript(const QString &filename)
+{
+    const QString path = scriptPath(filename);
+    if (!QFileInfo::exists(path)) {
+        emit scriptMessage("File not found: " + path);
+        return;
+    }
+    loadSingleScript(path); // unloads the old copy first
+}
+
 void LuaScriptEngine::reloadAll()
 {
-    QStringList scripts = m_loadedScripts;
+    // Scripts loaded from outside the scripts folder are reloaded from where
+    // they came from; then anything new in the folder is picked up.
+    QStringList paths;
+    for (const QString &s : std::as_const(m_loadedScripts))
+        paths << scriptPath(s);
+    QDir dir(m_directory);
+    for (const QString &file : dir.entryList({"*.lua"}, QDir::Files)) {
+        const QString p = QFileInfo(dir.filePath(file)).absoluteFilePath();
+        if (!paths.contains(p))
+            paths << p;
+    }
+    const QStringList scripts = m_loadedScripts;
     for (const QString &s : scripts)
         unloadScript(s);
-
-    QDir dir(m_directory);
-    for (const QString &file : dir.entryList({"*.lua"}, QDir::Files))
-        loadSingleScript(dir.filePath(file));
+    for (const QString &p : std::as_const(paths))
+        if (QFileInfo::exists(p))
+            loadSingleScript(p);
 }
 
 void LuaScriptEngine::onFileChanged(const QString &path)

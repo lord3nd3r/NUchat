@@ -170,7 +170,7 @@ Publishing a GitHub Release, or pushing a `v*` tag for a release that already ex
 |------|---------|
 | `~/.config/NUchat/NUchat.conf` | Settings (theme, window geometry, networks, identity). Password fields are blank when the OS keychain is in use |
 | `~/.config/NUchat/NUchat/logs/` | Channel logs. Directory, enable, timestamps, private messages, and per-channel files follow Preferences. Rotated `.log.1`–`.log.5`. Control characters and mIRC codes stripped |
-| `~/.config/NUchat/scripts/` | Python and Lua scripts |
+| `~/.config/NUchat/scripts/` | Python, Lua and JavaScript scripts (Preferences > Scripts can choose another folder) |
 | `~/.cache/NUchat/NUchat/images/` | Cached inline image previews (Qt `CacheLocation` plus `/images`, organization and application both `NUchat`). The directory is trimmed to 100 MB |
 
 ### Passwords and the OS keychain
@@ -327,11 +327,11 @@ NUchat/
 
 ### C++ Plugins
 
-Implement `PluginInterface` (see `src/PluginInterface.h`) as a `QObject` with `Q_PLUGIN_METADATA(IID "com.nuchat.PluginInterface")`, and compile it as a shared library. The loader skips any library whose embedded IID is not `com.nuchat.PluginInterface`. On startup NUchat scans, in order, a non-empty `plugin/directory` (a leading `~` expanded), `plugins/` next to the executable, `<build>/plugins` for an in-tree build, `${CMAKE_INSTALL_LIBDIR}/nuchat/plugins` after install (including `lib/<triplet>/nuchat/plugins`), and `~/.config/NUchat/plugins`. The Preferences field for that key is disabled and its caption says the path is not used, but **OK** still writes the field. The Load/Unload/Reload buttons on that page have no handlers. The sample `plugins/exampleplugin/` CMake file writes the library to `${CMAKE_BINARY_DIR}/plugins`. See [docs/PLUGINS.md](docs/PLUGINS.md).
+Implement `PluginInterface` (see `src/PluginInterface.h`) as a `QObject` with `Q_PLUGIN_METADATA(IID "com.nuchat.PluginInterface")`, and compile it as a shared library. The loader skips any library whose embedded IID is not `com.nuchat.PluginInterface`. On startup NUchat scans, in order, a non-empty `plugin/directory` (a leading `~` expanded), `plugins/` next to the executable, `<build>/plugins` for an in-tree build, `${CMAKE_INSTALL_LIBDIR}/nuchat/plugins` after install (including `lib/<triplet>/nuchat/plugins`), and `~/.config/NUchat/plugins`. Preferences > Plugins sets that folder and lists, loads, unloads and reloads plugins. The sample `plugins/exampleplugin/` CMake file writes the library to `${CMAKE_BINARY_DIR}/plugins`. See [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ### Python and Lua scripts
 
-Place `.py` and `.lua` files in `~/.config/NUchat/scripts/`. Both engines load that directory on startup. See `scripts/example.py` and [docs/SCRIPTING.md](docs/SCRIPTING.md).
+Place `.py` and `.lua` files in `~/.config/NUchat/scripts/` (or the folder set in Preferences > Scripts). Both engines load that directory on startup. **Scripts → Load Script...** loads a `.py` or `.lua` file from anywhere. See `scripts/example.py` and [docs/SCRIPTING.md](docs/SCRIPTING.md).
 
 A separate JavaScript loader (`ScriptManager`) loads `*.js` from the in-tree `scripts/` directory on a dev build, `<prefix>/share/nuchat/scripts` after install, `scripts/` next to the executable, and `~/.config/NUchat/scripts/`. It is not the HexChat API. `scripts/hello.js` defines `onMessage` and is called for `PRIVMSG` and `NOTICE` text. See [docs/SCRIPTING.md](docs/SCRIPTING.md).
 

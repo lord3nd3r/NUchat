@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QIcon>
 #include <QSize>
 #include <QStandardPaths>
@@ -145,24 +146,51 @@ int main(int argc, char *argv[]) {
   Q_INIT_RESOURCE(resources);
 #endif
 
+  // User script and plugin folders. Preferences > Scripts / Plugins set
+  // them (script/directory, plugin/directory); "~" is the home folder. The
+  // defaults are ~/.config/NUchat/scripts and ~/.config/NUchat/plugins.
+  auto expandHome = [](QString path) {
+    path = path.trimmed();
+    if (path == QLatin1String("~"))
+      return QDir::homePath();
+    if (path.startsWith(QLatin1String("~/")) || path.startsWith(QLatin1String("~\\")))
+      return QDir::homePath() + path.mid(1);
+    return path;
+  };
+  const QString configDir =
+      QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/NUchat";
+  // Older builds saved these literal defaults from a read-only field. They
+  // mean "the default", which is not ~/.config on macOS or Windows.
+  auto configured = [&](const char *key, const char *oldDefault) {
+    const QString v = appSettings.value(QLatin1String(key)).toString().trimmed();
+    return v == QLatin1String(oldDefault) ? QString() : expandHome(v);
+  };
+  QString userScriptsDir = configured("script/directory", "~/.config/NUchat/scripts");
+  if (userScriptsDir.isEmpty())
+    userScriptsDir = configDir + "/scripts";
+  QString userPluginsDir = configured("plugin/directory", "~/.config/NUchat/plugins");
+  if (userPluginsDir.isEmpty())
+    userPluginsDir = configDir + "/plugins";
+  QDir().mkpath(userScriptsDir);
+
   // JS scripts: source tree when developing, install share/ when packaged,
-  // and ~/.config/NUchat/scripts/ for user files.
-  scriptMgr->loadScripts(ScriptManager::candidateDirectories());
+  // and the user scripts folder.
+  {
+    QStringList jsDirs = ScriptManager::candidateDirectories();
+    const QString userAbs = QFileInfo(userScriptsDir).absoluteFilePath();
+    if (!jsDirs.contains(userAbs))
+      jsDirs << userAbs;
+    scriptMgr->loadScripts(jsDirs);
+  }
 
 #ifdef HAVE_PYTHON
-  // Load Python scripts from ~/.config/NUchat/scripts/
-  QString pyScriptsDir =
-      QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) +
-      "/NUchat/scripts";
-  pyEngine->loadScripts(pyScriptsDir);
+  // Load Python scripts from the user scripts folder
+  pyEngine->loadScripts(userScriptsDir);
 #endif
 
 #ifdef HAVE_LUA
-  // Load Lua scripts from ~/.config/NUchat/scripts/
-  QString luaScriptsDir =
-      QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) +
-      "/NUchat/scripts";
-  luaEngine->loadScripts(luaScriptsDir);
+  // Load Lua scripts from the user scripts folder
+  luaEngine->loadScripts(userScriptsDir);
 #endif
 
 #ifdef QT_QUICK_LIB
@@ -179,6 +207,26 @@ int main(int argc, char *argv[]) {
   engine.rootContext()->setContextProperty("luaEngine", luaEngine);
 #endif
   engine.rootContext()->setContextProperty("appSettings", &appSettings);
+  // Folders in use this session (the settings apply at the next start).
+  engine.rootContext()->setContextProperty("userScriptsDir", userScriptsDir);
+  engine.rootContext()->setContextProperty("userPluginsDir", userPluginsDir);
+  engine.rootContext()->setContextProperty("homeDir", QDir::homePath());
+  engine.rootContext()->setContextProperty(
+      "pythonAvailable",
+#ifdef HAVE_PYTHON
+      true
+#else
+      false
+#endif
+  );
+  engine.rootContext()->setContextProperty(
+      "luaAvailable",
+#ifdef HAVE_LUA
+      true
+#else
+      false
+#endif
+  );
   engine.rootContext()->setContextProperty("notifyMgr", &notifyMgr);
   engine.rootContext()->setContextProperty("imgDownloader",
                                            ImageDownloader::instance());
@@ -194,8 +242,7 @@ int main(int argc, char *argv[]) {
 #endif
 
   // Build tree, install libdir, user config, and the plugin/directory setting.
-  pluginMgr.loadPlugins(PluginManager::candidateDirectories(
-      appSettings.value(QStringLiteral("plugin/directory")).toString()));
+  pluginMgr.loadPlugins(PluginManager::candidateDirectories(userPluginsDir));
 
   // when a new connection is added, hook it to plugin and script managers
   QObject::connect(

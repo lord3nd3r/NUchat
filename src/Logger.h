@@ -25,6 +25,10 @@ public:
              const QString &type, const QString &message);
     QString logDir() const;
 
+    // A line with mIRC formatting, C0 controls and ANSI escapes removed, as
+    // written to log files. Also used by Save Buffer.
+    static QString plainText(const QString &text);
+
     // Log lines are written to the OS (survives a process crash) immediately,
     // but fsync'd to disk in batches (every ~2 s, on quit and on destruction)
     // instead of once per line on the GUI thread.

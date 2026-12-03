@@ -11,13 +11,20 @@ On startup NUchat scans, in order, a non-empty `plugin/directory` (a leading
 `<build>/CMakeCache.txt` shows this is a build tree,
 `${CMAKE_INSTALL_LIBDIR}/nuchat/plugins` after install (also
 `lib/<triplet>/nuchat/plugins` next to the executable), and
-`~/.config/NUchat/plugins`. Directories that do not exist are skipped. An
-installed `/usr/bin/nuchat` does not scan `/usr/plugins`. The Preferences
-field for `plugin/directory` is disabled and its caption says the path is
-not used. Saving Preferences still writes that field into the key (the
-dialog's fallback text is `~/.config/NUchat/plugins`). The Load, Unload, and
-Reload buttons on that page have no handlers. The sample CMake file writes
-the library to `${CMAKE_BINARY_DIR}/plugins`.
+`~/.config/NUchat/plugins` (the platform config folder). Directories that do
+not exist are skipped. An installed `/usr/bin/nuchat` does not scan
+`/usr/plugins`. Set `plugin/directory` in Preferences > Plugins (empty means
+the default user plugin folder); it is read at the next start. The sample
+CMake file writes the library to `${CMAKE_BINARY_DIR}/plugins`.
+
+Preferences > Plugins lists the loaded plugins and can load a plugin file
+straight away, and unload or reload the selected one. Unload deletes the
+plugin object, then unloads its library, so a plugin must not leave objects
+or connections behind that outlive it. The list shows `name`, `version` and
+`description` from the plugin's metadata JSON when you embed one with
+`Q_PLUGIN_METADATA(IID PluginInterface_iid FILE "myplugin.json")`, for example
+`{ "name": "My Plugin", "version": "1.0", "description": "Does things" }`.
+Without it the file name is shown.
 
 ---
 

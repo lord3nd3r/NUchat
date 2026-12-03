@@ -679,6 +679,41 @@ private slots:
                            QStringLiteral("CTCP VERSION from bob")));
     }
 
+    void testSaveBufferWritesPlainTextWithTimestamps()
+    {
+        IRCConnectionManager mgr;
+        mgr.m_activeServer = QStringLiteral("alpha");
+        mgr.m_activeChannel = QStringLiteral("#chan");
+        mgr.appendToChannel(QStringLiteral("alpha"), QStringLiteral("#chan"),
+                            QStringLiteral("chat"),
+                            QStringLiteral("<bob> \x02" "bold\x02 and \x03" "04,01red\x03 text"));
+        mgr.appendToChannel(QStringLiteral("alpha"), QStringLiteral("#chan"),
+                            QStringLiteral("embed"),
+                            QStringLiteral("<img src=\"file:///x.png\">"));
+        mgr.appendToChannel(QStringLiteral("alpha"), QStringLiteral("#chan"),
+                            QStringLiteral("action"), QStringLiteral("* bob waves"));
+
+        const QString text = mgr.bufferPlainText(QStringLiteral("alpha"), QStringLiteral("#chan"));
+        const QStringList lines = text.split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(lines.size(), 2); // the image embed is left out
+        static const QRegularExpression stamp(
+            QStringLiteral("^\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\] "));
+        QVERIFY2(stamp.match(lines.at(0)).hasMatch(), qPrintable(lines.at(0)));
+        QVERIFY2(lines.at(0).endsWith(QStringLiteral("<bob> bold and red text")), qPrintable(lines.at(0)));
+        QVERIFY(lines.at(1).endsWith(QStringLiteral("* bob waves")));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("saved.txt"));
+        QCOMPARE(mgr.saveActiveBuffer(QUrl::fromLocalFile(path)), QString());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(f.readAll()), text);
+        QCOMPARE(mgr.localPath(QUrl::fromLocalFile(path)), path);
+        QCOMPARE(mgr.activeBufferFileName(), QStringLiteral("alpha-#chan.txt"));
+        QVERIFY(!mgr.saveActiveBuffer(QUrl::fromLocalFile(dir.filePath("no/such/dir/x.txt"))).isEmpty());
+    }
+
 private:
     QScopedPointer<QTemporaryDir> m_tempDir;
 };

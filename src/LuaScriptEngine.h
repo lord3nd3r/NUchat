@@ -41,6 +41,10 @@ public:
     Q_INVOKABLE QStringList loadedScripts() const { return m_loadedScripts; }
     Q_INVOKABLE void loadScript(const QString &path);
     Q_INVOKABLE void unloadScript(const QString &filename);
+    // Unload and load again from the path it was loaded from.
+    Q_INVOKABLE void reloadScript(const QString &filename);
+    // Full path a loaded script came from (scripts can be loaded from any folder).
+    Q_INVOKABLE QString scriptPath(const QString &filename) const;
     Q_INVOKABLE void reloadAll();
     Q_INVOKABLE void openScriptsFolder();
     Q_INVOKABLE QString scriptsDirectory() const { return m_directory; }
@@ -84,6 +88,7 @@ private:
     QFileSystemWatcher *m_watcher = nullptr;
     QVector<LuaHook> m_hooks;
     QStringList m_loadedScripts;
+    QMap<QString, QString> m_scriptPaths; // filename -> full path
     QMap<QString, QString> m_scriptInfo;  // filename -> description/version
     QString m_currentLoadingScript;  // track which script is being loaded
     int m_nextHookId = 1;

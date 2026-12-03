@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -128,6 +129,19 @@ public:
 
   // ── Away log ──
   Q_INVOKABLE QVariantList awayLog() const;
+
+  // ── Save Buffer ──
+  // A file:// URL from a FileDialog (or a plain path) as a local path.
+  Q_INVOKABLE QString localPath(const QUrl &url) const;
+  // The buffer as plain text: one "[yyyy-MM-dd HH:mm:ss] line" per message,
+  // formatting stripped, inline image embeds left out.
+  Q_INVOKABLE QString bufferPlainText(const QString &server,
+                                      const QString &channel) const;
+  // Writes the active buffer to fileUrl (UTF-8). Empty string on success,
+  // otherwise the error.
+  Q_INVOKABLE QString saveActiveBuffer(const QUrl &fileUrl);
+  // Suggested file name for the active buffer, e.g. "libera-#nuchat.txt".
+  Q_INVOKABLE QString activeBufferFileName() const;
   Q_INVOKABLE void clearAwayLog();
   bool isAway() const;
   Q_INVOKABLE void openExternalUrl(const QString &url);

@@ -44,6 +44,8 @@ public:
     Q_INVOKABLE void loadScript(const QString &path);
     Q_INVOKABLE void unloadScript(const QString &filename);
     Q_INVOKABLE void reloadScript(const QString &filename);
+    // Full path a loaded script came from (scripts can be loaded from any folder).
+    Q_INVOKABLE QString scriptPath(const QString &filename) const;
     Q_INVOKABLE void reloadAll();
     Q_INVOKABLE void openScriptsFolder();
     Q_INVOKABLE QString scriptInfo(const QString &filename) const;
@@ -91,6 +93,7 @@ private:
     QFileSystemWatcher *m_watcher = nullptr;
     QVector<PyHook> m_hooks;
     QStringList m_loadedScripts;               // filenames of loaded scripts
+    QMap<QString, QString> m_scriptPaths;      // filename -> full path
     QMap<QString, QStringList> m_scriptHooks;  // filename -> list of hook IDs
     QMap<QString, QString> m_scriptInfo;       // filename -> __module_name__ + version + desc
     int m_nextHookId = 1;
